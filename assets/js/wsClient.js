@@ -3,20 +3,25 @@
  * Autenticado por token, con cambio limpio de vehículo sin conexiones duplicadas.
  */
 
-import { CONFIG } from "./config.js?v=21";
-import { uiState } from "./uiState.js?v=21";
-import { sessionStore } from "./sessionStore.js?v=21";
+import { CONFIG } from "./config.js?v=22";
+import { uiState } from "./uiState.js?v=22";
+import { sessionStore } from "./sessionStore.js?v=22";
 
 class WsClient {
   constructor() {
     this.socket = null;
     this.currentVehicleId = null;
     this.reconnectTimer = null;
+    this.pingTimer = null;
+    this.lastPongAtMs = 0;
     this.manualDisconnect = false;
     this.hasConnectedOnce = false;
     this.reconnectAttempts = 0;
     this.eventListeners = new Set();
     this.reconnectListeners = new Set();
+    this.connectedListeners = new Set();
+    this.unexpectedCloseListeners = new Set();
+    this.authErrorListeners = new Set();
   }
 
   onMessage(callback) {
@@ -27,8 +32,50 @@ class WsClient {
     this.reconnectListeners.add(callback);
   }
 
+  onConnected(callback) {
+    this.connectedListeners.add(callback);
+  }
+
+  onUnexpectedClose(callback) {
+    this.unexpectedCloseListeners.add(callback);
+  }
+
+  onAuthError(callback) {
+    this.authErrorListeners.add(callback);
+  }
+
+  isConnected() {
+    return Boolean(this.socket && this.socket.readyState === WebSocket.OPEN);
+  }
+
+  getCurrentVehicleId() {
+    return this.currentVehicleId;
+  }
+
+  _startKeepAlive() {
+    this._stopKeepAlive();
+    const intervalMs = CONFIG.WS_PING_INTERVAL_MS || 25000;
+    this.pingTimer = setInterval(() => {
+      if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+        try {
+          this.socket.send("ping");
+        } catch {
+          // Si falla el envío, el listener close/error manejará la desconexión
+        }
+      }
+    }, intervalMs);
+  }
+
+  _stopKeepAlive() {
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
   disconnect() {
     this.manualDisconnect = true;
+    this._stopKeepAlive();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -103,14 +150,17 @@ class WsClient {
       this.hasConnectedOnce = true;
       this.reconnectAttempts = 0;
       uiState.setWsStatus("ONLINE");
+      this._startKeepAlive();
 
       if (this.reconnectTimer) {
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = null;
       }
 
+      this.connectedListeners.forEach((cb) => cb({ vehicleId: targetId, reconnected: wasReconnecting }));
+
       if (wasReconnecting) {
-        this.reconnectListeners.forEach((cb) => cb());
+        this.reconnectListeners.forEach((cb) => cb(targetId));
       }
     });
 
@@ -121,20 +171,35 @@ class WsClient {
 
     ws.addEventListener("error", () => {
       if (this.socket !== ws) return;
+      this._stopKeepAlive();
       uiState.setWsStatus("OFFLINE");
     });
 
     ws.addEventListener("close", (ev) => {
       if (this.socket !== ws) return;
+      this._stopKeepAlive();
       this.socket = null;
       uiState.setWsStatus("OFFLINE");
 
-      if (this.manualDisconnect || ev.code === 4401 || ev.code === 4403) {
+      if (ev.code === 4401 || ev.code === 4403) {
         if (ev.code === 4403) {
           uiState.showAlert("Canal WSS rechazado (403): no tienes permiso para esta unidad.");
+        } else {
+          uiState.showAlert("Canal WSS rechazado (401): token inválido o expirado.");
         }
+        this.authErrorListeners.forEach((cb) =>
+          cb({ status: ev.code === 4403 ? 403 : 401, code: ev.code, reason: ev.reason || "AUTH_CLOSE" })
+        );
         return;
       }
+
+      if (this.manualDisconnect) {
+        return;
+      }
+
+      this.unexpectedCloseListeners.forEach((cb) =>
+        cb({ vehicleId: targetId, code: ev.code, reason: ev.reason || "" })
+      );
       this._scheduleReconnect(targetId);
     });
   }
@@ -164,12 +229,25 @@ class WsClient {
     }
 
     if (payload.evento === "ERROR_AUTH") {
-      uiState.showAlert(payload.mensaje || "Acceso WSS no autorizado.");
+      const msg = payload.mensaje || "Acceso WSS no autorizado.";
+      uiState.showAlert(msg);
+      this.authErrorListeners.forEach((cb) => cb({ status: 401, code: 4401, reason: msg }));
+      this.disconnect();
       return;
     }
 
     const evento = String(payload.evento || "EVENTO").trim().toUpperCase();
+    if (evento === "PONG") {
+      this.lastPongAtMs = Date.now();
+      return;
+    }
+
     const activeId = Number(this.currentVehicleId || sessionStore.getActiveVehicleId());
+    const enrichedPayload = {
+      ...payload,
+      _receivedAtMs: typeof performance !== "undefined" ? performance.now() : Date.now(),
+      _vehicleId: Number(payload.id_vehiculo || activeId || 0)
+    };
 
     if (evento === "SOPORTE_REVOCADO") {
       const targetId = Number(payload.id_vehiculo || activeId || 0);
@@ -180,7 +258,7 @@ class WsClient {
       ) {
         this.disconnect();
       }
-      this.eventListeners.forEach((cb) => cb(payload));
+      this.eventListeners.forEach((cb) => cb(enrichedPayload));
       return;
     }
 
@@ -209,7 +287,7 @@ class WsClient {
       uiState.syncDemoLockState(false, "Cancelada", "secondary");
     }
 
-    this.eventListeners.forEach((cb) => cb(payload));
+    this.eventListeners.forEach((cb) => cb(enrichedPayload));
   }
 }
 

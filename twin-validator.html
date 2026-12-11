@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Validador 3D · Gemelo Digital Excavadora 1:64 (Práctica 5.4)</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/img/favicon.svg" />
+  <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+    rel="stylesheet"
+    integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+    crossorigin="anonymous"
+  />
+  <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+    rel="stylesheet"
+  />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --twin-bg: #080d18;
+      --twin-panel: #101828;
+      --twin-surface: #0b1120;
+      --twin-border: #243247;
+    }
+    body {
+      background-color: var(--twin-bg);
+      color: #f1f5f9;
+      min-height: 100vh;
+    }
+    .twin-card {
+      background-color: var(--twin-panel);
+      border: 1px solid var(--twin-border);
+      border-radius: 0.65rem;
+    }
+    .twin-viewport {
+      width: 100%;
+      height: clamp(320px, 56vh, 620px);
+      background: #0b1220;
+      border: 1px solid var(--twin-border);
+      border-radius: 0.55rem;
+      overflow: hidden;
+      position: relative;
+      touch-action: none;
+    }
+    .twin-cmd-btn {
+      font-size: 0.78rem;
+      font-weight: 600;
+      min-height: 38px;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .twin-cmd-btn.is-active {
+      border-color: #38bdf8 !important;
+      background-color: rgba(56, 189, 248, 0.25) !important;
+      color: #ffffff !important;
+    }
+    .metric-chip {
+      background-color: var(--twin-surface);
+      border: 1px solid var(--twin-border);
+      border-radius: 0.45rem;
+      padding: 0.45rem 0.6rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="border-bottom border-secondary-subtle py-2 px-3" style="background: var(--twin-surface);">
+    <div class="container-fluid d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <img src="./assets/img/favicon.svg" alt="Excavadora 3D" width="24" height="24" />
+        <div>
+          <h1 class="h6 mb-0 fw-bold text-warning">Validador 3D · Gemelo Digital 1:64 (Fase 1)</h1>
+          <small class="text-secondary">Three.js procedural PBR · Escala 1 u = 1 m · Sin activos externos</small>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <span id="badge-fps" class="badge text-bg-dark border border-secondary font-monospace">60 FPS</span>
+        <span id="badge-power" class="badge text-bg-success">ENCENDIDA (12)</span>
+        <span id="badge-light" class="badge text-bg-warning text-dark">LUZ ON (14)</span>
+        <span id="badge-sound" class="badge text-bg-info text-dark">SONIDO ON (11)</span>
+        <span id="badge-motion" class="badge text-bg-secondary">PARAR (5)</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container-fluid px-3 py-3">
+    <div class="row g-3">
+      <!-- Visor 3D + Controles de cámara y verificación dimensional -->
+      <div class="col-12 col-xl-8 d-flex flex-column gap-3">
+        <section class="twin-card p-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Vistas de cámara">
+              <button type="button" class="btn btn-outline-info" data-cam-preset="iso">Isométrica</button>
+              <button type="button" class="btn btn-outline-info" data-cam-preset="front">Frente (+Z)</button>
+              <button type="button" class="btn btn-outline-info" data-cam-preset="back">Atrás (-Z)</button>
+              <button type="button" class="btn btn-outline-info" data-cam-preset="left">Izq (+X)</button>
+              <button type="button" class="btn btn-outline-info" data-cam-preset="right">Der (-X)</button>
+              <button type="button" class="btn btn-outline-info" data-cam-preset="top">Superior (+Y)</button>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-3 small">
+              <label class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="chk-axes" />
+                <span class="form-check-label">Ejes XYZ</span>
+              </label>
+              <label class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="chk-pivots" />
+                <span class="form-check-label">Pivotes</span>
+              </label>
+              <label class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="chk-wireframe" />
+                <span class="form-check-label">Wireframe</span>
+              </label>
+              <button type="button" id="btn-reset-pose" class="btn btn-sm btn-outline-warning">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Pose
+              </button>
+            </div>
+          </div>
+
+          <div id="twin-viewport" class="twin-viewport" aria-label="Visor 3D interactivo de la excavadora"></div>
+
+          <div class="small text-secondary mt-2 d-flex flex-wrap justify-content-between gap-2">
+            <span>Arrastra para orbitar · Rueda para zoom · Clic derecho para desplazar</span>
+            <span class="text-warning">Simulación cinemática local (sin conexión a API/WSS en Fase 1)</span>
+          </div>
+        </section>
+
+        <!-- Verificación Dimensional Box3 en vivo -->
+        <section class="twin-card p-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h2 class="h6 mb-0 fw-bold text-info text-uppercase">Verificación Dimensional (THREE.Box3 en vivo)</h2>
+            <span id="clearance-badge" class="badge text-bg-success">Despeje suelo OK</span>
+          </div>
+          <div class="row g-2 small">
+            <div class="col-6 col-md-3">
+              <div class="metric-chip">
+                <div class="text-secondary">Largo Z (Meta: 0.170 m)</div>
+                <div id="dim-length" class="fw-bold font-monospace text-light">—</div>
+                <div id="err-length" class="text-info">—</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="metric-chip">
+                <div class="text-secondary">Ancho X (Meta: 0.045 m)</div>
+                <div id="dim-width" class="fw-bold font-monospace text-light">—</div>
+                <div id="err-width" class="text-info">—</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="metric-chip">
+                <div class="text-secondary">Alto Y (Meta: 0.080 m)</div>
+                <div id="dim-height" class="fw-bold font-monospace text-light">—</div>
+                <div id="err-height" class="text-info">—</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="metric-chip">
+                <div class="text-secondary">Mínimo Y / Chasis</div>
+                <div id="dim-miny" class="fw-bold font-monospace text-light">—</div>
+                <div id="pos-chassis" class="text-secondary">—</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Consola de 13 códigos + Sliders cinemáticos -->
+      <div class="col-12 col-xl-4 d-flex flex-column gap-3">
+        <section class="twin-card p-3">
+          <h2 class="h6 fw-bold text-warning text-uppercase mb-2">Prueba de los 13 Códigos Oficiales</h2>
+          <div id="cmd-feedback" class="small text-secondary mb-2">Mantén presionados los controles continuos o pulsa las acciones discretas.</div>
+
+          <button type="button" id="btn-stop-priority" class="btn btn-danger w-100 fw-bold mb-2">
+            <i class="bi bi-octagon-fill me-1"></i>5 · PARAR (STOP Inmediato · Space / Esc)
+          </button>
+
+          <div class="row g-2 mb-2">
+            <div class="col-6"><button type="button" class="btn btn-outline-light w-100 twin-cmd-btn" data-hold-code="1">1 · AVANZAR (+Z)</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-light w-100 twin-cmd-btn" data-hold-code="2">2 · RETROCEDER (-Z)</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-info w-100 twin-cmd-btn" data-hold-code="3">3 · CABINA IZQ (+Y)</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-info w-100 twin-cmd-btn" data-hold-code="4">4 · CABINA DER (-Y)</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-warning w-100 twin-cmd-btn" data-hold-code="6">6 · BRAZO SUBIR</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-warning w-100 twin-cmd-btn" data-hold-code="7">7 · BRAZO BAJAR</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-primary w-100 twin-cmd-btn" data-hold-code="8">8 · DIAG_IZQ (Orugas)</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-primary w-100 twin-cmd-btn" data-hold-code="9">9 · DIAG_DER (Orugas)</button></div>
+          </div>
+
+          <div class="row g-2">
+            <div class="col-6"><button type="button" class="btn btn-outline-secondary w-100 twin-cmd-btn" data-click-code="11">11 · SONIDO</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-warning w-100 twin-cmd-btn" data-click-code="14">14 · LUZ LED</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-success w-100 twin-cmd-btn" data-click-code="12">12 · ENCENDER</button></div>
+            <div class="col-6"><button type="button" class="btn btn-outline-danger w-100 twin-cmd-btn" data-click-code="13">13 · APAGAR</button></div>
+          </div>
+        </section>
+
+        <section class="twin-card p-3">
+          <h2 class="h6 fw-bold text-info text-uppercase mb-2">Cinemática Articulada (Acoplada e Independiente)</h2>
+          <div class="d-flex flex-column gap-2 small">
+            <div>
+              <div class="d-flex justify-content-between">
+                <label for="slider-coupled">Brazo acoplado (6 / 7)</label>
+                <output id="out-coupled" class="font-monospace">45 %</output>
+              </div>
+              <input id="slider-coupled" type="range" class="form-range" min="0" max="100" step="1" value="45" />
+            </div>
+            <div>
+              <div class="d-flex justify-content-between">
+                <label for="slider-turret">turret_pivot (-90° .. +90°)</label>
+                <output id="out-turret" class="font-monospace">0.0°</output>
+              </div>
+              <input id="slider-turret" type="range" class="form-range" min="-90" max="90" step="1" value="0" />
+            </div>
+            <div>
+              <div class="d-flex justify-content-between">
+                <label for="slider-boom">boom_pivot (-58° .. -12°)</label>
+                <output id="out-boom" class="font-monospace">-34.0°</output>
+              </div>
+              <input id="slider-boom" type="range" class="form-range" min="-58" max="-12" step="1" value="-34" />
+            </div>
+            <div>
+              <div class="d-flex justify-content-between">
+                <label for="slider-stick">stick_pivot (+38° .. +108°)</label>
+                <output id="out-stick" class="font-monospace">70.0°</output>
+              </div>
+              <input id="slider-stick" type="range" class="form-range" min="38" max="108" step="1" value="70" />
+            </div>
+            <div>
+              <div class="d-flex justify-content-between">
+                <label for="slider-bucket">bucket_pivot (-30° .. +65°)</label>
+                <output id="out-bucket" class="font-monospace">24.0°</output>
+              </div>
+              <input id="slider-bucket" type="range" class="form-range" min="-30" max="65" step="1" value="24" />
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="./assets/js/twin-validator.js"></script>
+</body>
+</html>

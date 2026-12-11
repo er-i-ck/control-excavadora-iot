@@ -3,8 +3,8 @@
  * Adjunta Bearer Token automáticamente y consume rutas 4.1, 4.2 y 4.3.
  */
 
-import { CONFIG } from "./config.js?v=21";
-import { sessionStore } from "./sessionStore.js?v=21";
+import { CONFIG } from "./config.js?v=22";
+import { sessionStore } from "./sessionStore.js?v=22";
 
 class ApiClient {
   constructor() {
@@ -188,16 +188,38 @@ class ApiClient {
     });
   }
 
-  async enviarMovimiento(codigoOIdComando, idVehiculo) {
+  async enviarMovimiento(codigoOIdComando, idVehiculo, origen = CONFIG.ORIGEN_CLIENTE) {
+    const codigo = Number(codigoOIdComando);
+    if (!Number.isInteger(codigo) || !CONFIG.VALID_COMMAND_CODES.includes(codigo)) {
+      const err = new Error(`Código de comando fuera de catálogo permitido: ${codigoOIdComando}`);
+      err.status = 400;
+      throw err;
+    }
+
+    const vehId = Number(idVehiculo);
+    if (!Number.isInteger(vehId) || vehId <= 0) {
+      const err = new Error(`ID de vehículo inválido: ${idVehiculo}`);
+      err.status = 400;
+      throw err;
+    }
+
+    if (codigo !== CONFIG.COMANDOS.PARAR.codigo && !sessionStore.isCommandAllowed(codigo)) {
+      const err = new Error(`El comando #${codigo} no está autorizado para esta unidad o rol.`);
+      err.status = 403;
+      throw err;
+    }
+
+    const safeOrigin = String(origen || CONFIG.ORIGEN_CLIENTE).trim() || CONFIG.ORIGEN_CLIENTE;
     const payload = {
-      id_vehiculo: Number(idVehiculo),
-      id_comando: Number(codigoOIdComando),
-      origen: CONFIG.ORIGEN_CLIENTE
+      id_vehiculo: vehId,
+      id_comando: codigo,
+      origen: safeOrigin
     };
-    return await this.request(CONFIG.ENDPOINTS.REGISTRAR_MOVIMIENTO, {
+    const res = await this.request(CONFIG.ENDPOINTS.REGISTRAR_MOVIMIENTO, {
       method: "POST",
       body: JSON.stringify(payload)
     });
+    return { ...res, acceptedByBackendOnly: true };
   }
 
   // ===== DEMOS (EJECUCIÓN Y EDITOR VISUAL) =====

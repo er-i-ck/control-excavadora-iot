@@ -3,10 +3,14 @@
  * Gestiona indicadores (WSS, AWS, RDS), barra de evidencia, capacidades por modelo y bloqueo DEMO.
  */
 
-import { CONFIG } from "./config.js?v=21";
+import { CONFIG } from "./config.js?v=22";
 
 class UIStateManager {
   constructor() {
+    this.wsState = "OFFLINE";
+    this.awsState = "UNVERIFIED";
+    this.rdsState = "UNVERIFIED";
+
     this.badgeWs = document.getElementById("badge-ws");
     this.iconWs = document.getElementById("icon-ws");
     this.textWs = document.getElementById("text-ws");
@@ -35,7 +39,31 @@ class UIStateManager {
     textEl.textContent = textValue;
   }
 
+  isApiAvailable() {
+    return this.awsState === "AVAILABLE";
+  }
+
+  isRdsAvailable() {
+    return this.rdsState === "AVAILABLE";
+  }
+
+  isWsOnline() {
+    return this.wsState === "ONLINE";
+  }
+
+  getInfrastructureStatus() {
+    return {
+      ws: this.wsState,
+      aws: this.awsState,
+      rds: this.rdsState,
+      apiAvailable: this.isApiAvailable(),
+      rdsAvailable: this.isRdsAvailable(),
+      wsOnline: this.isWsOnline()
+    };
+  }
+
   setWsStatus(state) {
+    this.wsState = state || "OFFLINE";
     switch (state) {
       case "ONLINE":
         this._updatePill(this.badgeWs, this.iconWs, this.textWs, "status-online", "bi-broadcast-pin", "En línea");
@@ -53,6 +81,7 @@ class UIStateManager {
   }
 
   setAwsStatus(state) {
+    this.awsState = state || "UNVERIFIED";
     switch (state) {
       case "AVAILABLE":
         this._updatePill(this.badgeAws, this.iconAws, this.textAws, "status-online", "bi-cloud-check-fill", "Disponible");
@@ -60,13 +89,17 @@ class UIStateManager {
       case "CHECKING":
         this._updatePill(this.badgeAws, this.iconAws, this.textAws, "status-checking", "bi-arrow-repeat spin-icon", "Comprobando...");
         break;
-      default:
+      case "UNAVAILABLE":
         this._updatePill(this.badgeAws, this.iconAws, this.textAws, "status-offline", "bi-cloud-slash-fill", "No disponible");
+        break;
+      default:
+        this._updatePill(this.badgeAws, this.iconAws, this.textAws, "status-unverified", "bi-cloud", "Sin verificar");
         break;
     }
   }
 
   setRdsStatus(state) {
+    this.rdsState = state || "UNVERIFIED";
     switch (state) {
       case "AVAILABLE":
         this._updatePill(this.badgeRds, this.iconRds, this.textRds, "status-online", "bi-database-fill-check", "Disponible");
@@ -80,8 +113,11 @@ class UIStateManager {
     }
   }
 
-  applyAllowedCommands(allowedCodes = [], isGuest = false) {
-    const allowedSet = new Set(allowedCodes.map(Number));
+  applyAllowedCommands(allowedCodes = [], isGuest = false, { twinMode = "DEMO" } = {}) {
+    const isLocalDemo = String(twinMode).toUpperCase() === "DEMO";
+    const allowedSet = isLocalDemo
+      ? new Set(CONFIG.VALID_COMMAND_CODES)
+      : new Set(allowedCodes.map(Number));
     allowedSet.add(5); // PARAR siempre activo
 
     document.querySelectorAll("[data-command-key]").forEach((btn) => {

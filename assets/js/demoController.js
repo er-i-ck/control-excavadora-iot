@@ -1,12 +1,12 @@
-﻿/**
+/**
  * Controlador de Secuencias DEMO (demoController.js - v20)
  */
 
-import { apiClient } from "./apiClient.js?v=21";
-import { wsClient } from "./wsClient.js?v=21";
-import { movementController } from "./movementController.js?v=21";
-import { uiState } from "./uiState.js?v=21";
-import { sessionStore } from "./sessionStore.js?v=21";
+import { apiClient } from "./apiClient.js?v=22";
+import { wsClient } from "./wsClient.js?v=22";
+import { movementController } from "./movementController.js?v=22";
+import { uiState } from "./uiState.js?v=22";
+import { sessionStore } from "./sessionStore.js?v=22";
 
 class DemoController {
   constructor() {

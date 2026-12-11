@@ -2,11 +2,11 @@
  * Controlador de Administración, Roles, Mis Vehículos, Editor de DEMOs, Movimientos e Invitados (v20)
  */
 
-import { CONFIG, obtenerIconoVehiculo } from "./config.js?v=21";
-import { apiClient } from "./apiClient.js?v=21";
-import { sessionStore } from "./sessionStore.js?v=21";
-import { navigation } from "./navigation.js?v=21";
-import { formatearFechaHora } from "./dateUtils.js?v=21";
+import { CONFIG, obtenerIconoVehiculo } from "./config.js?v=22";
+import { apiClient } from "./apiClient.js?v=22";
+import { sessionStore } from "./sessionStore.js?v=22";
+import { navigation } from "./navigation.js?v=22";
+import { formatearFechaHora } from "./dateUtils.js?v=22";
 
 const COMANDOS_CATALOGO_LISTA = Object.values(CONFIG.COMANDOS).sort((a, b) => a.codigo - b.codigo);
 

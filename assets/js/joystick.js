@@ -2,22 +2,52 @@
  * Módulo de Joystick Circular Intuitivo (Táctil + Mouse)
  */
 
-import { movementController } from "./movementController.js?v=21";
-import { uiState } from "./uiState.js?v=21";
+import { movementController } from "./movementController.js?v=22";
+import { uiState } from "./uiState.js?v=22";
 
 export class JoystickComponent {
-  constructor(zoneId = "joystick-zone", knobId = "joystick-knob") {
+  constructor(zoneId = "joystick-zone", knobId = "joystick-knob", { onCommand = null, onStop = null } = {}) {
     this.zone = document.getElementById(zoneId);
     this.knob = document.getElementById(knobId);
 
     this.isDragging = false;
+    this.locked = false;
+    this.lockReason = "";
     this.activePointerId = null;
     this.currentDirectionKey = null;
     this.deadZoneRadius = 18;
 
+    this.onCommand = typeof onCommand === "function"
+      ? onCommand
+      : (key) => movementController.executeCommand(key, { fromJoystick: true, force: false });
+    this.onStop = typeof onStop === "function"
+      ? onStop
+      : () => movementController.triggerPriorityStop();
+
     if (this.zone && this.knob) {
       this._bindEvents();
     }
+  }
+
+  lockInput(reason = "Otra fuente de entrada activa") {
+    this.locked = true;
+    this.lockReason = reason;
+    if (this.zone) {
+      this.zone.classList.add("is-locked");
+      this.zone.setAttribute("aria-disabled", "true");
+    }
+    this._resetToCenterAndStop(false);
+    uiState.setJoystickLabel("Bloqueado · Otra fuente", false);
+  }
+
+  unlockInput() {
+    this.locked = false;
+    this.lockReason = "";
+    if (this.zone) {
+      this.zone.classList.remove("is-locked");
+      this.zone.setAttribute("aria-disabled", "false");
+    }
+    uiState.setJoystickLabel("Centro · Neutro", false);
   }
 
   _bindEvents() {
@@ -34,6 +64,10 @@ export class JoystickComponent {
   }
 
   _onPointerDown(event) {
+    if (this.locked) {
+      uiState.showAlert(this.lockReason || "El joystick está bloqueado mientras otra modalidad está activa.");
+      return;
+    }
     if (movementController.isDemoRunning) {
       uiState.showAlert("Cancela o espera a que termine la DEMO para usar el joystick.");
       return;
@@ -94,7 +128,7 @@ export class JoystickComponent {
       if (this.currentDirectionKey !== null) {
         this.currentDirectionKey = null;
         uiState.setJoystickLabel("Centro · Neutro", false);
-        movementController.triggerPriorityStop();
+        this.onStop();
       }
       return;
     }
@@ -105,42 +139,39 @@ export class JoystickComponent {
     if (key && key !== this.currentDirectionKey) {
       this.currentDirectionKey = key;
       uiState.setJoystickLabel(label, true);
-      movementController.executeCommand(key, { fromJoystick: true, force: false });
+      this.onCommand(key);
     }
   }
 
   _mapAngleToCommand(angleDeg) {
-    if (angleDeg >= -115 && angleDeg <= -65) {
+    // Cinemática real de orugas en joystick izquierdo: arriba/abajo=1/2, izquierda/derecha=8/9
+    if (angleDeg >= -135 && angleDeg <= -45) {
       return { key: "AVANZAR", label: "↑ Avanzar" };
     }
-    if (angleDeg > -65 && angleDeg < -25) {
-      return { key: "DIAG_DER", label: "↗ Diag. Der." };
+    if (angleDeg >= 45 && angleDeg <= 135) {
+      return { key: "RETROCEDER", label: "↓ Retroceder" };
     }
-    if (angleDeg > -155 && angleDeg < -115) {
-      return { key: "DIAG_IZQ", label: "↖ Diag. Izq." };
+    if (angleDeg > -45 && angleDeg < 45) {
+      return { key: "DIAG_DER", label: "↷ Orugas Der." };
     }
-    if (angleDeg >= -25 && angleDeg <= 45) {
-      return { key: "GIRAR_DERECHA", label: "→ Derecha" };
-    }
-    if (angleDeg >= 135 || angleDeg <= -155) {
-      return { key: "GIRAR_IZQUIERDA", label: "← Izquierda" };
-    }
-    return { key: "RETROCEDER", label: "↓ Retroceder" };
+    return { key: "DIAG_IZQ", label: "↶ Orugas Izq." };
   }
 
-  _resetToCenterAndStop() {
+  _resetToCenterAndStop(emitStop = true) {
     this.isDragging = false;
     this.activePointerId = null;
-    this.zone.classList.remove("is-active");
-    this.knob.classList.remove("is-dragging");
-    this.knob.style.transform = "translate(0px, 0px)";
+    this.zone?.classList.remove("is-active");
+    this.knob?.classList.remove("is-dragging");
+    if (this.knob) {
+      this.knob.style.transform = "translate(0px, 0px)";
+    }
 
     const hadActiveMovement = this.currentDirectionKey !== null;
     this.currentDirectionKey = null;
-    uiState.setJoystickLabel("Centro · Neutro", false);
+    uiState.setJoystickLabel(this.locked ? "Bloqueado · Otra fuente" : "Centro · Neutro", false);
 
-    if (hadActiveMovement) {
-      movementController.triggerPriorityStop();
+    if (hadActiveMovement && emitStop) {
+      this.onStop();
     }
   }
 }

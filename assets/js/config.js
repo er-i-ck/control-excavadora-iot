@@ -21,19 +21,30 @@ const COMANDOS_MAP = {
 export const CONFIG = Object.freeze({
   API_BASE_URL: "https://api-vehiculo-erick.duckdns.org",
   WS_BASE_URL: "wss://api-vehiculo-erick.duckdns.org/ws",
+  VOICE_SERVICE_LOCAL_URL: "http://127.0.0.1:8001",
+  VOICE_SERVICE_PROD_URL: "https://api-vehiculo-erick.duckdns.org",
   GOOGLE_CLIENT_ID: "469048615486-8jaebc0175cfl19a18ph7crrheiuba3q.apps.googleusercontent.com",
 
   VEHICULO_ID: 1,
   VEHICULO_NOMBRE: "Plataforma Vehículos IoT · AWS & RDS",
   ORIGEN_CLIENTE: "Web-Control-GitHubPages",
+  ORIGENES: Object.freeze({
+    MANUAL: "Web-Control-GitHubPages",
+    CV: "CONTROL-CV",
+    SENSORES: "CONTROL-SENSORES",
+    VOZ_IA: "CONTROL-VOZ-IA",
+    STOP: "CONTROL-STOP"
+  }),
   HISTORIAL_MAX_ROWS: 10,
 
   HTTP_TIMEOUT_MS: 8000,
   HEALTH_POLL_INTERVAL_MS: 15000,
+  WS_PING_INTERVAL_MS: 25000,
   WS_RECONNECT_BASE_MS: 3000,
   WS_RECONNECT_MAX_MS: 15000,
   JOYSTICK_COOLDOWN_MS: 180,
   GUEST_INACTIVITY_MS: 45000, // 45 seg sin mover el carrito libera la sesión de invitado
+  VALID_COMMAND_CODES: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14]),
 
   ENDPOINTS: {
     SALUD_API: "/",
@@ -90,6 +101,43 @@ export function resolverComandoInfo(idOrName) {
     }
   }
   return null;
+}
+
+/**
+ * Resuelve la URL del servicio auxiliar de voz IA (5.3) según query `?voiceApi=` y hostname.
+ * @param {{ hostname?: string, search?: string } | null} [locationObj]
+ * @returns {string}
+ */
+export function resolveVoiceServiceUrl(locationObj = typeof window !== "undefined" ? window.location : null) {
+  const search = String(locationObj?.search || "");
+  if (search) {
+    try {
+      const params = new URLSearchParams(search);
+      const override = String(params.get("voiceApi") || "").trim();
+      if (/^https?:\/\//i.test(override)) {
+        return override.replace(/\/+$/, "");
+      }
+    } catch {
+      // Ignorar query inválida
+    }
+  }
+
+  const host = String(locationObj?.hostname || "").trim().toLowerCase();
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") {
+    return CONFIG.VOICE_SERVICE_LOCAL_URL;
+  }
+  return CONFIG.VOICE_SERVICE_PROD_URL;
+}
+
+/**
+ * Enmascara tokens Bearer o parámetros `?token=` antes de imprimir logs o diagnósticos.
+ * @param {string} text
+ * @returns {string}
+ */
+export function maskTokenInText(text) {
+  return String(text || "")
+    .replace(/([?&]token=)[^&\s]+/gi, "$1***")
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-+/=]+/gi, "$1***");
 }
 
 export function obtenerIconoVehiculo(nombre = "", modelo = "") {

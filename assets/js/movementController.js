@@ -1,11 +1,12 @@
 /**
- * Controlador de Movimientos (movementController.js - v20)
+ * Controlador de Movimientos (movementController.js - v22)
+ * Encamina acciones manuales de botones hacia el ControlArbitrator y TwinSyncController.
  */
 
-import { CONFIG } from "./config.js?v=21";
-import { apiClient } from "./apiClient.js?v=21";
-import { uiState } from "./uiState.js?v=21";
-import { sessionStore } from "./sessionStore.js?v=21";
+import { CONFIG } from "./config.js?v=22";
+import { apiClient } from "./apiClient.js?v=22";
+import { uiState } from "./uiState.js?v=22";
+import { sessionStore } from "./sessionStore.js?v=22";
 
 const PULSE_DURATIONS_MS = {
   LUZ: 300,
@@ -21,6 +22,8 @@ class MovementController {
     this.requestSequence = 0;
     this.onEmergencyStopCallback = null;
     this.onSupportRevokedCallback = null;
+    this.externalDispatcher = null;
+    this.externalEmergencyStopHandler = null;
   }
 
   get isDemoRunning() {
@@ -29,6 +32,14 @@ class MovementController {
 
   setDemoRunningState(isRunning, badgeText = null) {
     uiState.syncDemoLockState(isRunning, badgeText || (isRunning ? "En ejecución" : "Inactiva"));
+  }
+
+  setCommandDispatcher(dispatcherFn) {
+    this.externalDispatcher = typeof dispatcherFn === "function" ? dispatcherFn : null;
+  }
+
+  setEmergencyStopHandler(stopFn) {
+    this.externalEmergencyStopHandler = typeof stopFn === "function" ? stopFn : null;
   }
 
   onEmergencyStop(callback) {
@@ -47,12 +58,6 @@ class MovementController {
   }
 
   async executeCommand(commandKey, options = { fromJoystick: false, force: false }) {
-    const idVehiculo = sessionStore.getActiveVehicleId();
-    if (!sessionStore.isAuthenticated() || !idVehiculo) {
-      uiState.showAlert("Inicia sesión y selecciona una unidad autorizada antes de operar.");
-      return false;
-    }
-
     const cmdInfo = CONFIG.COMANDOS[commandKey];
     if (!cmdInfo) {
       uiState.showAlert(`Comando no reconocido en catálogo: ${commandKey}`);
@@ -61,11 +66,6 @@ class MovementController {
 
     if (commandKey === "PARAR") {
       return await this.triggerPriorityStop();
-    }
-
-    if (!sessionStore.isCommandAllowed(cmdInfo.codigo)) {
-      uiState.showAlert(`El comando ${cmdInfo.etiqueta} no está habilitado para esta unidad o rol.`);
-      return false;
     }
 
     if (this.isDemoRunning) {
@@ -102,17 +102,42 @@ class MovementController {
 
     uiState.setButtonState(commandKey, "sending");
     window.dispatchEvent(new CustomEvent("iot-guest-activity"));
-    uiState.markCommandRequested(cmdInfo.etiqueta, cmdInfo.codigo);
 
     try {
-      const res = await apiClient.enviarMovimiento(cmdInfo.codigo, idVehiculo);
-
-      if (currentSeq !== this.requestSequence && !isPulseCommand) {
-        return false;
+      if (this.externalDispatcher) {
+        const result = await this.externalDispatcher(cmdInfo, {
+          commandKey,
+          fromJoystick: Boolean(options.fromJoystick)
+        });
+        if (!result?.ok) {
+          this.activeCommandKey = null;
+          uiState.setButtonState(commandKey, result?.blocked ? "idle" : "error");
+          if (result?.reason && !result?.silent) {
+            uiState.showAlert(result.reason);
+          }
+          return false;
+        }
+      } else {
+        const idVehiculo = sessionStore.getActiveVehicleId();
+        if (!sessionStore.isAuthenticated() || !idVehiculo) {
+          uiState.setButtonState(commandKey, "idle");
+          uiState.showAlert("Inicia sesión y selecciona una unidad autorizada antes de operar.");
+          return false;
+        }
+        if (!sessionStore.isCommandAllowed(cmdInfo.codigo)) {
+          uiState.setButtonState(commandKey, "idle");
+          uiState.showAlert(`El comando ${cmdInfo.etiqueta} no está habilitado para esta unidad o rol.`);
+          return false;
+        }
+        uiState.markCommandRequested(cmdInfo.etiqueta, cmdInfo.codigo);
+        const res = await apiClient.enviarMovimiento(cmdInfo.codigo, idVehiculo, CONFIG.ORIGENES.MANUAL);
+        if (currentSeq !== this.requestSequence && !isPulseCommand) {
+          return false;
+        }
+        uiState.markCommandAcceptedByApi(cmdInfo.etiqueta, res.status);
       }
 
       uiState.setButtonState(commandKey, "active");
-      uiState.markCommandAcceptedByApi(cmdInfo.etiqueta, res.status);
 
       if (isPulseCommand) {
         const pulseMs = PULSE_DURATIONS_MS[commandKey] || 400;
@@ -128,12 +153,13 @@ class MovementController {
         uiState.clearAllButtonStates();
         uiState.setJoystickLabel("Centro · Neutro", false);
         this.onSupportRevokedCallback?.({
-          idVehiculo,
+          idVehiculo: sessionStore.getActiveVehicleId(),
           mensaje: error.message || "El Modo Soporte de esta unidad fue revocado o expiró."
         });
         return false;
       }
       if (currentSeq === this.requestSequence) {
+        this.activeCommandKey = null;
         uiState.setButtonState(commandKey, "error");
         uiState.showAlert(`No se pudo enviar ${cmdInfo.etiqueta}: ${error.message}`);
       }
@@ -142,31 +168,38 @@ class MovementController {
   }
 
   async triggerPriorityStop() {
-    const idVehiculo = sessionStore.getActiveVehicleId();
-    if (!sessionStore.isAuthenticated() || !idVehiculo) return false;
-
-    const stopCmd = CONFIG.COMANDOS.PARAR;
     this.activeCommandKey = null;
     const stopSeq = ++this.requestSequence;
 
     uiState.clearAllButtonStates();
     uiState.setButtonState("PARAR", "sending");
     uiState.setJoystickLabel("Centro · Neutro", false);
-    uiState.markCommandRequested(stopCmd.etiqueta, stopCmd.codigo);
 
     if (this.isDemoRunning && this.onEmergencyStopCallback) {
       this.onEmergencyStopCallback();
     }
 
     try {
-      const res = await apiClient.enviarMovimiento(stopCmd.codigo, idVehiculo);
-      if (stopSeq === this.requestSequence) {
-        uiState.markCommandAcceptedByApi(stopCmd.etiqueta, res.status);
-        uiState.setButtonState("PARAR", "active");
-        setTimeout(() => {
+      if (this.externalEmergencyStopHandler) {
+        await this.externalEmergencyStopHandler("BOTON_STOP_MANUAL");
+      } else {
+        const idVehiculo = sessionStore.getActiveVehicleId();
+        if (!sessionStore.isAuthenticated() || !idVehiculo) {
           uiState.setButtonState("PARAR", "idle");
-        }, 350);
+          return false;
+        }
+        const stopCmd = CONFIG.COMANDOS.PARAR;
+        uiState.markCommandRequested(stopCmd.etiqueta, stopCmd.codigo);
+        const res = await apiClient.enviarMovimiento(stopCmd.codigo, idVehiculo, CONFIG.ORIGENES.STOP);
+        if (stopSeq === this.requestSequence) {
+          uiState.markCommandAcceptedByApi(stopCmd.etiqueta, res.status);
+        }
       }
+
+      uiState.setButtonState("PARAR", "active");
+      setTimeout(() => {
+        uiState.setButtonState("PARAR", "idle");
+      }, 350);
       return true;
     } catch (error) {
       if (this._isAdminSupportRevokedError(error)) {
@@ -174,7 +207,7 @@ class MovementController {
         uiState.clearAllButtonStates();
         uiState.setJoystickLabel("Centro · Neutro", false);
         this.onSupportRevokedCallback?.({
-          idVehiculo,
+          idVehiculo: sessionStore.getActiveVehicleId(),
           mensaje: error.message || "El Modo Soporte de esta unidad fue revocado o expiró."
         });
         return false;
@@ -187,4 +220,3 @@ class MovementController {
 }
 
 export const movementController = new MovementController();
-
