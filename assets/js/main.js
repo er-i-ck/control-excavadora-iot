@@ -189,6 +189,7 @@ class AppInitializer {
     await this._mountTwinViewer();
     this._bindGlobalControls();
     this._bindTwinAndInputControls();
+    this._syncMobileCollapsibles();
     this._renderInputSourceTabs(INPUT_SOURCES.MANUAL);
     this._renderTwinModeUI();
     this._renderSyncTelemetry();
@@ -407,6 +408,24 @@ class AppInitializer {
     });
     document.getElementById("btn-voice-confirm")?.addEventListener("click", () => this.voiceInput.confirmProposal());
     document.getElementById("btn-voice-discard")?.addEventListener("click", () => this.voiceInput.discardProposal());
+  }
+
+  _syncMobileCollapsibles() {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(
+      "(max-width: 900px), (orientation: landscape) and (max-height: 600px), (max-width: 960px) and (max-height: 650px)"
+    );
+    const applyState = (isMobile) => {
+      const telemetryDetails = document.getElementById("telemetry-collapsible");
+      const demoDetails = document.getElementById("demo-rds-collapsible");
+      if (telemetryDetails) telemetryDetails.open = !isMobile;
+      if (demoDetails) demoDetails.open = !isMobile;
+      if (navigation.currentView === "control") {
+        this.twinMotion.resize();
+      }
+    };
+    applyState(mq.matches);
+    mq.addEventListener("change", (ev) => applyState(ev.matches));
   }
 
   _refreshAllowedCommandsForMode() {

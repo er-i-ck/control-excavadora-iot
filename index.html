@@ -118,26 +118,32 @@
          ====================================================================== -->
     <div id="view-control" class="control-view-layout max-w-app mx-auto h-100 d-none" role="tabpanel" aria-labelledby="tab-btn-control" aria-hidden="true">
 
-      <!-- EVIDENCIA DIFERENCIADA EN 4 ETAPAS + LATENCIA WSS -> 3D -->
+      <!-- EVIDENCIA DIFERENCIADA EN 4 ETAPAS + LATENCIA WSS -> 3D (colapsable en móvil) -->
       <section class="telemetry-bar px-2 py-1 rounded-2 flex-shrink-0" aria-label="Evidencia de comunicación de comandos y latencia">
-        <div class="telemetry-grid telemetry-grid-4 text-center">
-          <div class="text-truncate">
-            <span class="telemetry-title d-block">1. Solicitado (UI / Fuente)</span>
-            <strong id="trace-requested" class="telemetry-value text-info">En espera</strong>
+        <details id="telemetry-collapsible" class="telemetry-details" open>
+          <summary class="telemetry-summary mobile-only-summary">
+            <span><i class="bi bi-activity me-1 text-info" aria-hidden="true"></i>Telemetría 4 etapas (REST · WSS · Pose)</span>
+            <i class="bi bi-chevron-down mobile-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="telemetry-grid telemetry-grid-4 text-center">
+            <div class="text-truncate">
+              <span class="telemetry-title d-block">1. Solicitado (UI / Fuente)</span>
+              <strong id="trace-requested" class="telemetry-value text-info">En espera</strong>
+            </div>
+            <div class="border-start border-secondary-subtle px-1 text-truncate">
+              <span class="telemetry-title d-block">2. Aceptado HTTP (POST)</span>
+              <strong id="trace-api" class="telemetry-value text-secondary">Bloqueado (DEMO local)</strong>
+            </div>
+            <div class="border-start border-secondary-subtle px-1 text-truncate">
+              <span class="telemetry-title d-block">3. Difundido WSS (eco RDS)</span>
+              <strong id="trace-ws" class="telemetry-value text-secondary">Sin suscripción (DEMO)</strong>
+            </div>
+            <div class="border-start border-secondary-subtle px-1 text-truncate">
+              <span class="telemetry-title d-block">4. Pose 3D / Latencia WSS→3D</span>
+              <strong id="trace-pose" class="telemetry-value text-warning">Simulación local · <span id="trace-latency">— ms</span></strong>
+            </div>
           </div>
-          <div class="border-start border-secondary-subtle px-1 text-truncate">
-            <span class="telemetry-title d-block">2. Aceptado HTTP (POST)</span>
-            <strong id="trace-api" class="telemetry-value text-secondary">Bloqueado (DEMO local)</strong>
-          </div>
-          <div class="border-start border-secondary-subtle px-1 text-truncate">
-            <span class="telemetry-title d-block">3. Difundido WSS (eco RDS)</span>
-            <strong id="trace-ws" class="telemetry-value text-secondary">Sin suscripción (DEMO)</strong>
-          </div>
-          <div class="border-start border-secondary-subtle px-1 text-truncate">
-            <span class="telemetry-title d-block">4. Pose 3D / Latencia WSS→3D</span>
-            <strong id="trace-pose" class="telemetry-value text-warning">Simulación local · <span id="trace-latency">— ms</span></strong>
-          </div>
-        </div>
+        </details>
         <div id="alert-box" class="alert alert-danger mt-1 mb-0 py-0 px-2 small d-none text-truncate" role="alert" aria-live="assertive"></div>
       </section>
 
@@ -207,8 +213,9 @@
           <!-- Controles de cámara, reset visual (separado) y debug -->
           <div class="twin-toolbar d-flex flex-wrap align-items-center justify-content-between gap-1 flex-shrink-0">
             <div class="btn-group btn-group-xs" role="group" aria-label="Vistas rápidas de cámara">
-              <button type="button" class="btn btn-xs btn-outline-secondary" data-cam-preset="iso">Iso</button>
+              <button type="button" class="btn btn-xs btn-outline-secondary" data-cam-preset="iso">45°</button>
               <button type="button" class="btn btn-xs btn-outline-secondary" data-cam-preset="front">Frente</button>
+              <button type="button" class="btn btn-xs btn-outline-secondary" data-cam-preset="back">Atrás</button>
               <button type="button" class="btn btn-xs btn-outline-secondary" data-cam-preset="left">Izq</button>
               <button type="button" class="btn btn-xs btn-outline-secondary" data-cam-preset="right">Der</button>
               <button type="button" class="btn btn-xs btn-outline-secondary" data-cam-preset="top">Sup</button>
@@ -484,32 +491,37 @@
 
       </div>
 
-      <!-- TARJETA INFERIOR: SECUENCIAS DEMO (RDS) CONSERVADA -->
+      <!-- TARJETA INFERIOR: SECUENCIAS DEMO (RDS) CONSERVADA (colapsable en móvil) -->
       <section class="control-card card-demo p-2 rounded-3 flex-shrink-0" aria-labelledby="heading-demo">
-        <div class="d-flex justify-content-between align-items-center mb-1 flex-shrink-0">
-          <h2 id="heading-demo" class="card-heading mb-0 text-uppercase fw-bold text-light">
-            <i class="bi bi-play-btn-fill me-1 text-warning" aria-hidden="true"></i>Secuencias DEMO (RDS)
-          </h2>
-          <span id="demo-status-badge" class="badge bg-secondary badge-xs">Inactiva</span>
-        </div>
+        <details id="demo-rds-collapsible" class="card-demo-details" open>
+          <summary class="card-demo-summary d-flex justify-content-between align-items-center mb-1 flex-shrink-0">
+            <h2 id="heading-demo" class="card-heading mb-0 text-uppercase fw-bold text-light">
+              <i class="bi bi-play-btn-fill me-1 text-warning" aria-hidden="true"></i>Secuencias DEMO (RDS)
+            </h2>
+            <div class="d-flex align-items-center gap-1">
+              <span id="demo-status-badge" class="badge bg-secondary badge-xs">Inactiva</span>
+              <i class="bi bi-chevron-down mobile-chevron" aria-hidden="true"></i>
+            </div>
+          </summary>
 
-        <div class="demo-controls-row mb-1 flex-shrink-0">
-          <select id="select-demo" class="form-select form-select-sm bg-dark text-light border-secondary demo-select" aria-label="Seleccionar secuencia DEMO">
-            <option value="">Inicia sesión para cargar DEMOs...</option>
-          </select>
-          <div class="demo-btn-group">
-            <button type="button" id="btn-start-demo" class="btn btn-warning btn-demo fw-bold">
-              <i class="bi bi-play-fill" aria-hidden="true"></i>Iniciar
-            </button>
-            <button type="button" id="btn-cancel-demo" class="btn btn-outline-danger btn-demo fw-bold" disabled>
-              <i class="bi bi-stop-fill" aria-hidden="true"></i>Parar
-            </button>
+          <div class="demo-controls-row mb-1 flex-shrink-0">
+            <select id="select-demo" class="form-select form-select-sm bg-dark text-light border-secondary demo-select" aria-label="Seleccionar secuencia DEMO">
+              <option value="">Inicia sesión para cargar DEMOs...</option>
+            </select>
+            <div class="demo-btn-group">
+              <button type="button" id="btn-start-demo" class="btn btn-warning btn-demo fw-bold">
+                <i class="bi bi-play-fill" aria-hidden="true"></i>Iniciar
+              </button>
+              <button type="button" id="btn-cancel-demo" class="btn btn-outline-danger btn-demo fw-bold" disabled>
+                <i class="bi bi-stop-fill" aria-hidden="true"></i>Parar
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div id="demo-steps-preview" class="demo-preview px-2 py-1 rounded">
-          Selecciona una DEMO para ver sus pasos.
-        </div>
+          <div id="demo-steps-preview" class="demo-preview px-2 py-1 rounded">
+            Selecciona una DEMO para ver sus pasos.
+          </div>
+        </details>
       </section>
 
     </div>

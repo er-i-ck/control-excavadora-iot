@@ -1098,11 +1098,15 @@ export class ExcavatorTwinViewer {
     this.fpsFrames = 0;
     this.fpsValue = 60;
     this._resizeObserver = null;
+    this._onWindowResize = null;
+    this._onOrientationChange = null;
+    this._orientationTimer = null;
   }
 
   mount() {
-    const width = Math.max(240, this.container.clientWidth || 640);
-    const height = Math.max(200, this.container.clientHeight || 420);
+    const rect = this.container.getBoundingClientRect();
+    const width = Math.max(240, Math.round(rect.width || this.container.clientWidth || 640));
+    const height = Math.max(200, Math.round(rect.height || this.container.clientHeight || 420));
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b1220);
@@ -1112,7 +1116,10 @@ export class ExcavatorTwinViewer {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.renderer.domElement.style.display = "block";
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1184,16 +1191,40 @@ export class ExcavatorTwinViewer {
       this._resizeObserver.observe(this.container);
     }
 
+    if (typeof window !== "undefined") {
+      this._onWindowResize = () => this.resize();
+      this._onOrientationChange = () => {
+        window.requestAnimationFrame(() => this.resize());
+        if (this._orientationTimer) {
+          clearTimeout(this._orientationTimer);
+        }
+        this._orientationTimer = setTimeout(() => {
+          this._orientationTimer = null;
+          this.resize();
+        }, 140);
+      };
+      window.addEventListener("resize", this._onWindowResize);
+      window.addEventListener("orientationchange", this._onOrientationChange);
+      window.screen?.orientation?.addEventListener?.("change", this._onOrientationChange);
+      window.requestAnimationFrame(() => this.resize());
+    }
+
     return this.getTelemetry();
   }
 
   resize() {
-    if (!this.renderer || !this.camera) return;
-    const width = Math.max(240, this.container.clientWidth);
-    const height = Math.max(200, this.container.clientHeight);
+    if (!this.renderer || !this.camera || !this.container) return;
+    const rect = this.container.getBoundingClientRect();
+    const width = Math.round(rect.width || this.container.clientWidth || 0);
+    const height = Math.round(rect.height || this.container.clientHeight || 0);
+    if (width < 10 || height < 10) return;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
+    if (this.scene) {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   start() {
@@ -1383,6 +1414,21 @@ export class ExcavatorTwinViewer {
 
   dispose() {
     this.stop();
+    if (this._orientationTimer) {
+      clearTimeout(this._orientationTimer);
+      this._orientationTimer = null;
+    }
+    if (typeof window !== "undefined") {
+      if (this._onWindowResize) {
+        window.removeEventListener("resize", this._onWindowResize);
+        this._onWindowResize = null;
+      }
+      if (this._onOrientationChange) {
+        window.removeEventListener("orientationchange", this._onOrientationChange);
+        window.screen?.orientation?.removeEventListener?.("change", this._onOrientationChange);
+        this._onOrientationChange = null;
+      }
+    }
     if (this._resizeObserver) {
       this._resizeObserver.disconnect();
       this._resizeObserver = null;

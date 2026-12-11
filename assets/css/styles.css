@@ -473,6 +473,22 @@ body.app-viewport {
   border: 1px solid #334155;
 }
 
+.mobile-only-summary,
+.mobile-chevron {
+  display: none;
+}
+
+.card-demo-summary {
+  list-style: none;
+  pointer-events: none;
+  cursor: default;
+}
+
+.telemetry-summary::-webkit-details-marker,
+.card-demo-summary::-webkit-details-marker {
+  display: none;
+}
+
 .telemetry-title {
   font-size: 0.52rem;
   color: var(--text-muted);
@@ -1403,5 +1419,776 @@ body.app-viewport {
 
   .monitor-table tbody td {
     padding: 0.4rem 0.6rem;
+  }
+}
+
+/* ==========================================================================
+   MÓVIL Y PANTALLAS ESTRECHAS (<= 900px) — SIN ALTERAR ESCRITORIO (>= 901px)
+   ========================================================================== */
+@media (max-width: 900px) {
+  html,
+  body.app-viewport {
+    width: 100%;
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  .app-main {
+    flex: 1 0 auto;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  #view-control,
+  .control-view-layout,
+  #view-monitor,
+  #view-admin {
+    height: auto !important;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .control-view-layout {
+    gap: 0.45rem;
+    padding-bottom: 0.65rem;
+  }
+
+  .twin-workspace-grid,
+  .control-card,
+  .twin-stage-card,
+  .twin-inputs-hub,
+  .input-pane {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  /* Barra MODO DEMO/REAL + STOP GLOBAL siempre accesible arriba en scroll móvil */
+  .twin-mode-bar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background-color: rgba(11, 17, 32, 0.96);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    padding: 0.35rem 0.45rem !important;
+  }
+
+  .twin-mode-bar .btn-group .btn,
+  .btn-global-stop {
+    min-height: 36px;
+    font-size: 0.74rem;
+    padding: 0.25rem 0.55rem;
+  }
+
+  /* Telemetría detallada y DEMO RDS colapsables en móvil */
+  .mobile-only-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #94a3b8;
+    list-style: none;
+    min-height: 28px;
+  }
+
+  .mobile-chevron {
+    display: inline-block;
+    font-size: 0.78rem;
+    transition: transform 0.16s ease;
+  }
+
+  .telemetry-details[open] .mobile-only-summary {
+    margin-bottom: 0.32rem;
+    padding-bottom: 0.25rem;
+    border-bottom: 1px solid #334155;
+  }
+
+  .telemetry-details[open] .mobile-chevron,
+  .card-demo-details[open] .mobile-chevron {
+    transform: rotate(180deg);
+  }
+
+  .card-demo-summary {
+    pointer-events: auto;
+    cursor: pointer;
+    min-height: 28px;
+  }
+
+  .card-demo-details:not([open]) .card-demo-summary {
+    margin-bottom: 0 !important;
+  }
+
+  /* Visor 3D con altura garantizada + barra de cámara horizontal en 1 fila */
+  .twin-viewport-main {
+    width: 100%;
+    height: 250px;
+    min-height: 230px;
+  }
+
+  .twin-toolbar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    gap: 0.35rem !important;
+    padding-bottom: 3px;
+  }
+
+  .twin-toolbar > * {
+    flex-shrink: 0;
+    flex-wrap: nowrap !important;
+  }
+
+  .twin-toolbar .btn {
+    min-height: 32px;
+    white-space: nowrap;
+  }
+
+  .twin-telemetry-strip {
+    word-break: break-word;
+    gap: 0.3rem 0.5rem !important;
+  }
+
+  /* Hub de 4 modalidades: botones táctiles y sin recortes */
+  .input-source-tabs .btn {
+    min-height: 38px;
+    font-size: 0.72rem;
+    gap: 0.28rem;
+  }
+
+  .joystick-wrapper,
+  .dpad-stage {
+    container-type: normal;
+    flex: 0 0 auto;
+    overflow: visible;
+    padding: 0.3rem 0;
+  }
+
+  .joystick-zone {
+    width: 156px;
+    height: 156px;
+    min-width: 148px;
+    min-height: 148px;
+    touch-action: none;
+  }
+
+  .dpad-grid {
+    width: 100%;
+    max-width: 248px;
+    height: auto;
+    grid-template-rows: repeat(3, minmax(46px, auto));
+    gap: 0.35rem;
+  }
+
+  .dpad-btn {
+    min-height: 46px;
+    padding: 0.3rem 0.25rem;
+  }
+
+  .dpad-btn i {
+    font-size: 1.05rem;
+  }
+
+  .dpad-btn span {
+    font-size: 0.68rem;
+    white-space: normal;
+    line-height: 1.1;
+  }
+
+  .aux-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.38rem;
+    padding-top: 0.4rem;
+  }
+
+  .btn-aux {
+    min-height: 42px;
+    height: auto;
+    flex-direction: row;
+    gap: 0.35rem;
+    padding: 0.32rem 0.45rem;
+  }
+
+  .btn-aux span {
+    font-size: 0.72rem;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.1;
+  }
+
+  .btn-stop-priority {
+    min-height: 44px;
+    font-size: 0.84rem;
+  }
+
+  /* CV Gestos, Sensores y Voz IA cómodos en móvil */
+  .cv-stage {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    max-height: none;
+    min-height: 210px;
+  }
+
+  #pane-src-cv .btn,
+  #pane-src-sensors .btn:not(.btn-deadman),
+  #pane-src-voice .btn {
+    min-height: 38px;
+  }
+
+  .btn-deadman {
+    min-height: 54px;
+    font-size: 0.8rem;
+    white-space: normal;
+    line-height: 1.2;
+    padding: 0.45rem 0.65rem;
+  }
+
+  .voice-waveform {
+    width: 100%;
+    height: 42px;
+  }
+
+  #voice-proposal-transcript {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* Mantener tabla de MONITOREO legible al scrollear */
+  .monitor-table-wrapper {
+    max-height: 55vh;
+  }
+}
+
+/* ==========================================================================
+   AJUSTES FINOS PARA TELÉFONOS ESTRECHOS (~360px - 480px, ej. Galaxy A50)
+   ========================================================================== */
+@media (max-width: 480px) {
+  .input-source-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .manual-dual-grid {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+    min-height: 0;
+  }
+
+  .joystick-zone {
+    width: 168px;
+    height: 168px;
+    min-width: 160px;
+    min-height: 160px;
+  }
+
+  .dpad-grid {
+    max-width: 268px;
+    grid-template-rows: repeat(3, minmax(48px, auto));
+  }
+
+  .telemetry-grid-4 {
+    grid-template-columns: 1fr;
+    text-align: left !important;
+    gap: 0.35rem;
+  }
+
+  .telemetry-grid-4 > div {
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    padding: 0 0 0.25rem !important;
+  }
+
+  .telemetry-grid-4 > div:last-child {
+    border-bottom: none;
+    padding-bottom: 0 !important;
+  }
+
+  .twin-mode-bar .btn-group {
+    flex: 1 1 auto;
+  }
+
+  .twin-mode-bar .btn-group .btn {
+    flex: 1 1 50%;
+    font-size: 0.7rem;
+    padding: 0.25rem 0.35rem;
+  }
+
+  .btn-global-stop {
+    min-height: 40px;
+    flex: 1 1 100%;
+  }
+
+  .demo-controls-row {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+
+  .demo-btn-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .demo-select,
+  .btn-demo {
+    height: 36px;
+    min-height: 36px;
+    font-size: 0.76rem;
+  }
+}
+
+/* ==========================================================================
+   MÓVIL HORIZONTAL / PANTALLAS BAJAS (ej. Galaxy A50 ~915x412, 844x390)
+   NO altera móvil vertical (412x915) ni escritorio (>= 1025px y >= 700px)
+   ========================================================================== */
+@media (orientation: landscape) and (max-height: 600px), (max-width: 960px) and (max-height: 650px) {
+  /* 1. Desbloquear scroll vertical libre */
+  html,
+  body.app-viewport {
+    width: 100%;
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  .app-main {
+    flex: 1 0 auto;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    padding: 0.25rem 0.5rem !important;
+  }
+
+  #view-control,
+  .control-view-layout,
+  #view-monitor,
+  #view-admin {
+    height: auto !important;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .control-view-layout {
+    gap: 0.35rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .twin-workspace-grid,
+  .control-card,
+  .twin-stage-card,
+  .twin-inputs-hub,
+  .input-pane {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  /* 2. Cabecera superior, sesión, pie y franja de modo delgadas (sin sticky) */
+  .app-header {
+    padding: 0.16rem 0.5rem !important;
+  }
+
+  .app-footer {
+    padding: 0.12rem 0.5rem !important;
+  }
+
+  .header-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand status"
+      "session session";
+    gap: 0.16rem 0.4rem;
+    align-items: center;
+  }
+
+  .header-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.28rem;
+  }
+
+  .brand-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .title-main {
+    font-size: 0.68rem;
+  }
+
+  .subtitle-main {
+    display: none !important;
+  }
+
+  .nav-view-switcher {
+    display: inline-flex;
+    width: auto;
+    flex-shrink: 0;
+  }
+
+  .btn-nav-tab {
+    flex: 0 0 auto;
+    padding: 0.12rem 0.34rem;
+    min-height: 24px;
+    font-size: 0.58rem;
+    gap: 0.18rem;
+  }
+
+  #btn-refresh-health {
+    min-height: 24px;
+    padding: 0.1rem 0.32rem;
+    font-size: 0.62rem;
+  }
+
+  .status-grid {
+    width: auto;
+    min-width: 260px;
+    gap: 0.18rem;
+  }
+
+  .status-pill {
+    padding: 0.1rem 0.24rem;
+    gap: 0.18rem;
+    font-size: 0.55rem;
+  }
+
+  .status-pill i {
+    font-size: 0.68rem;
+  }
+
+  .status-label {
+    font-size: 0.46rem;
+  }
+
+  /* Mayor especificidad para compactar barra de sesión sobre admin.css */
+  .header-bar .session-strip {
+    padding: 0.14rem 0.42rem;
+    gap: 0.24rem 0.45rem;
+    flex-wrap: nowrap;
+  }
+
+  .header-bar .session-user-group {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .header-bar .session-user-group #header-user-name {
+    font-size: 0.68rem;
+  }
+
+  .header-bar .session-actions-group {
+    width: auto;
+    flex-shrink: 0;
+    margin-left: auto !important;
+  }
+
+  .header-bar .session-vehicle-select {
+    height: 24px;
+    min-height: 24px;
+    font-size: 0.66rem;
+    min-width: 115px;
+    max-width: 220px;
+    padding: 0.06rem 1.5rem 0.06rem 0.4rem;
+  }
+
+  .header-bar .session-strip .btn-xs {
+    min-height: 24px;
+    padding: 0.08rem 0.38rem;
+    font-size: 0.62rem;
+  }
+
+  .twin-mode-bar {
+    position: static;
+    top: auto;
+    z-index: auto;
+    background-color: var(--bg-surface);
+    backdrop-filter: none;
+    box-shadow: none;
+    padding: 0.22rem 0.45rem !important;
+  }
+
+  .twin-mode-bar > .d-flex {
+    flex-wrap: nowrap !important;
+    gap: 0.35rem !important;
+    align-items: center;
+  }
+
+  .twin-mode-bar > .d-flex > .d-flex {
+    flex-wrap: nowrap !important;
+    min-width: 0;
+    overflow-x: auto;
+    gap: 0.25rem !important;
+  }
+
+  .twin-mode-bar .btn-group {
+    flex: 0 0 auto;
+  }
+
+  .twin-mode-bar .btn-group .btn,
+  .btn-global-stop {
+    min-height: 28px;
+    padding: 0.14rem 0.44rem;
+    font-size: 0.66rem;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+
+  .real-safety-panel {
+    margin-top: 0.2rem !important;
+    padding-top: 0.2rem !important;
+    font-size: 0.64rem;
+  }
+
+  /* 3. Telemetría 4 etapas y DEMO RDS colapsables también en horizontal */
+  .telemetry-bar {
+    padding: 0.18rem 0.42rem !important;
+  }
+
+  .mobile-only-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: #94a3b8;
+    list-style: none;
+    min-height: 24px;
+  }
+
+  .mobile-chevron {
+    display: inline-block;
+    font-size: 0.72rem;
+    transition: transform 0.16s ease;
+  }
+
+  .telemetry-details[open] .mobile-only-summary {
+    margin-bottom: 0.25rem;
+    padding-bottom: 0.2rem;
+    border-bottom: 1px solid #334155;
+  }
+
+  .telemetry-details[open] .mobile-chevron,
+  .card-demo-details[open] .mobile-chevron {
+    transform: rotate(180deg);
+  }
+
+  .card-demo-summary {
+    pointer-events: auto;
+    cursor: pointer;
+    min-height: 24px;
+  }
+
+  .card-demo-details:not([open]) .card-demo-summary {
+    margin-bottom: 0 !important;
+  }
+
+  .card-demo {
+    padding: 0.3rem 0.45rem !important;
+  }
+
+  /* 4. Layout de 2 columnas lado a lado (Visor 3D + Controles) */
+  .twin-workspace-grid {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    gap: 10px;
+    align-items: start;
+  }
+
+  .twin-stage-card,
+  .twin-inputs-hub {
+    padding: 0.35rem 0.45rem !important;
+    gap: 0.28rem;
+    min-width: 0;
+  }
+
+  .twin-viewport-main {
+    width: 100%;
+    height: 250px;
+    min-height: 230px;
+  }
+
+  .twin-toolbar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    gap: 0.28rem !important;
+    padding-bottom: 2px;
+  }
+
+  .twin-toolbar > * {
+    flex-shrink: 0;
+    flex-wrap: nowrap !important;
+  }
+
+  .twin-toolbar .btn {
+    min-height: 26px;
+    padding: 0.1rem 0.36rem;
+    font-size: 0.62rem;
+    white-space: nowrap;
+  }
+
+  .twin-telemetry-strip {
+    padding: 0.16rem 0.35rem;
+    font-size: 0.6rem;
+    gap: 0.2rem 0.42rem !important;
+    word-break: break-word;
+  }
+
+  /* 5. Controles de columna derecha sin recortes ni overflow horizontal */
+  .input-source-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.24rem !important;
+  }
+
+  .input-source-tabs .btn {
+    min-height: 30px;
+    padding: 0.14rem 0.2rem;
+    font-size: 0.64rem;
+    gap: 0.2rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .manual-dual-grid {
+    grid-template-columns: minmax(132px, 0.88fr) minmax(0, 1.12fr);
+    gap: 0.35rem;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .joystick-wrapper,
+  .dpad-stage {
+    container-type: normal;
+    flex: 0 0 auto;
+    overflow: visible;
+    padding: 0.18rem 0;
+  }
+
+  .joystick-zone {
+    width: 124px;
+    height: 124px;
+    min-width: 120px;
+    min-height: 120px;
+    touch-action: none;
+  }
+
+  .btn-stop-priority {
+    min-height: 34px;
+    padding: 0.18rem 0.4rem;
+    font-size: 0.72rem;
+  }
+
+  .dpad-grid {
+    width: 100%;
+    max-width: 212px;
+    height: auto;
+    grid-template-rows: repeat(3, minmax(36px, auto));
+    gap: 0.22rem;
+  }
+
+  .dpad-btn {
+    min-height: 36px;
+    flex-direction: column;
+    padding: 0.16rem 0.14rem;
+    gap: 0.08rem;
+  }
+
+  .dpad-btn i {
+    font-size: 0.86rem;
+  }
+
+  .dpad-btn span {
+    font-size: 0.56rem;
+    white-space: normal;
+    line-height: 1.05;
+  }
+
+  .aux-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.24rem;
+    padding-top: 0.24rem;
+  }
+
+  .btn-aux {
+    min-height: 34px;
+    height: auto;
+    flex-direction: row;
+    gap: 0.22rem;
+    padding: 0.16rem 0.24rem;
+  }
+
+  .btn-aux i {
+    font-size: 0.78rem;
+    flex-shrink: 0;
+  }
+
+  .btn-aux span {
+    font-size: 0.6rem;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.08;
+    text-align: left;
+  }
+
+  .cv-stage {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    min-height: 140px;
+    max-height: 180px;
+  }
+
+  .cv-stage video,
+  .cv-stage canvas {
+    object-fit: cover;
+  }
+
+  #pane-src-cv .btn,
+  #pane-src-sensors .btn:not(.btn-deadman),
+  #pane-src-voice .btn {
+    min-height: 30px;
+    font-size: 0.64rem;
+  }
+
+  .btn-deadman {
+    min-height: 44px;
+    font-size: 0.7rem;
+    white-space: normal;
+    line-height: 1.15;
+    padding: 0.3rem 0.45rem;
+  }
+
+  .sensor-readout-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0.2rem 0.35rem;
+    font-size: 0.62rem;
+  }
+
+  .voice-waveform {
+    width: 100%;
+    height: 34px;
+  }
+
+  #voice-proposal-transcript {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .monitor-table-wrapper {
+    max-height: 58vh;
+    min-height: 180px;
   }
 }
