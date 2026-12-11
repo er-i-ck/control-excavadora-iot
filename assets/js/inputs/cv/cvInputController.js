@@ -31,6 +31,8 @@ export class CvInputController {
     this.videoEl = null;
     this.canvasEl = null;
     this.running = false;
+    this._starting = false;
+    this._startToken = 0;
     this.mirrorMode = true;
     this.invertHandedness = false;
     this.calibration = null;
@@ -85,46 +87,96 @@ export class CvInputController {
     return true;
   }
 
+  hasActiveMotion() {
+    return CONTINUOUS_SET.has(this.activeCommandCode);
+  }
+
   async startCamera() {
     if (!this.videoEl || !this.canvasEl) {
       throw new Error("Elementos video/canvas de CV no vinculados.");
     }
-    if (!this.arbitrator.isSourceActive(INPUT_SOURCES.CV)) {
-      await this.arbitrator.setActiveSource(INPUT_SOURCES.CV, { reason: "INICIO_CAMARA_CV" });
+    if (this._starting || this.running) {
+      return;
     }
+    this._starting = true;
+    const myToken = ++this._startToken;
 
-    this.statusText = "Abriendo cámara...";
-    this._emitStatus();
-
-    await this.camera.start(this.videoEl, this.canvasEl, {
-      onTrackEnded: () => this.stopCamera("CAMARA_DESCONECTADA")
-    });
-
-    const initRes = await this.tracker.init({
-      onStatus: (msg) => {
-        this.statusText = msg;
-        this._emitStatus();
+    try {
+      if (!this.arbitrator.isSourceActive(INPUT_SOURCES.CV)) {
+        await this.arbitrator.setActiveSource(INPUT_SOURCES.CV, { reason: "INICIO_CAMARA_CV" });
       }
-    });
-
-    this.delegateUsed = initRes.delegate || "CPU";
-    this.running = true;
-    this._resetFilters();
-    this.statusText = `Cámara activa (${this.delegateUsed}) · Estabilidad 250 ms`;
-    this._emitStatus();
-
-    this.tracker.startLoop({
-      videoEl: this.videoEl,
-      canvasEl: this.canvasEl,
-      onFrame: ({ hands, nowMs, ctx, canvasEl }) => this._onFrame({ hands, nowMs, ctx, canvasEl }),
-      onError: (err) => {
-        this.statusText = `Error MediaPipe: ${err?.message || err}`;
-        this.stopCamera("ERROR_MEDIAPIPE");
+      if (myToken !== this._startToken || !this.arbitrator.isSourceActive(INPUT_SOURCES.CV)) {
+        return;
       }
-    });
+
+      this.statusText = "Abriendo cámara...";
+      this._emitStatus();
+
+      await this.camera.start(this.videoEl, this.canvasEl, {
+        onTrackEnded: () => {
+          this.stopCamera("CAMARA_DESCONECTADA").catch(() => {});
+        }
+      });
+
+      if (myToken !== this._startToken || !this.arbitrator.isSourceActive(INPUT_SOURCES.CV)) {
+        this.camera.stop();
+        return;
+      }
+
+      const initRes = await this.tracker.init({
+        onStatus: (msg) => {
+          if (myToken === this._startToken) {
+            this.statusText = msg;
+            this._emitStatus();
+          }
+        }
+      });
+
+      if (myToken !== this._startToken || !this.arbitrator.isSourceActive(INPUT_SOURCES.CV)) {
+        this.camera.stop();
+        return;
+      }
+
+      this.delegateUsed = initRes.delegate || "CPU";
+      this.running = true;
+      this._resetFilters();
+      this.statusText = `Cámara activa (${this.delegateUsed}) · Estabilidad 250 ms`;
+      this._emitStatus();
+
+      this.tracker.startLoop({
+        videoEl: this.videoEl,
+        canvasEl: this.canvasEl,
+        onFrame: ({ hands, nowMs, ctx, canvasEl }) => this._onFrame({ hands, nowMs, ctx, canvasEl }),
+        onDelegateFallback: (info) => {
+          if (info?.phase === "ready") {
+            this.delegateUsed = info.delegate || "CPU";
+            this.statusText = `Cámara activa (${this.delegateUsed}) · Fallback GPU→CPU`;
+          } else if (info?.message) {
+            this.statusText = info.message;
+          }
+          this._emitStatus();
+        },
+        onError: (err) => {
+          this.statusText = `Error MediaPipe: ${err?.message || err}`;
+          this.stopCamera("ERROR_MEDIAPIPE").catch(() => {});
+        }
+      });
+    } catch (err) {
+      this.running = false;
+      this.tracker.stopLoop();
+      this.camera.stop();
+      this._resetFilters();
+      this.statusText = `Error cámara/CV: ${err?.message || err}`;
+      this.detectedLabel = "Sin actividad";
+      this._emitStatus();
+      throw err;
+    } finally {
+      this._starting = false;
+    }
   }
 
-  async stopCamera(reason = "DETENIDA") {
+  async stopCamera(reason = "DETENIDA", { suppressStop = false } = {}) {
+    this._startToken += 1;
     const hadMotion = CONTINUOUS_SET.has(this.activeCommandCode);
     this.running = false;
     this.tracker.stopLoop();
@@ -137,17 +189,20 @@ export class CvInputController {
     this.detectedLabel = "Sin actividad";
     this._emitStatus();
 
-    if (hadMotion && this.arbitrator.isSourceActive(INPUT_SOURCES.CV)) {
-      await this.arbitrator.dispatchFromSource(INPUT_SOURCES.CV, COMMAND_CODES.PARAR, {
-        origin: CONFIG.ORIGENES.CV,
-        label: `PARAR (${reason})`
-      });
+    if (!suppressStop && hadMotion && this.arbitrator.isSourceActive(INPUT_SOURCES.CV)) {
+      await this.arbitrator
+        .dispatchFromSource(INPUT_SOURCES.CV, COMMAND_CODES.PARAR, {
+          origin: CONFIG.ORIGENES.CV,
+          label: `PARAR (${reason})`
+        })
+        .catch(() => {});
     }
   }
 
-  async deactivate(reason = "CAMBIO_FUENTE") {
-    if (this.running || this.camera.isActive()) {
-      await this.stopCamera(reason);
+  async deactivate(reason = "CAMBIO_FUENTE", { suppressStop = false } = {}) {
+    this._startToken += 1;
+    if (this.running || this._starting || this.camera.isActive()) {
+      await this.stopCamera(reason, { suppressStop });
     } else {
       this._resetFilters();
     }
@@ -210,10 +265,12 @@ export class CvInputController {
         this.candidate = null;
         this.activeCommandCode = COMMAND_CODES.PARAR;
         this.lastDispatchedGestureId = "PARAR";
-        this.arbitrator.dispatchFromSource(INPUT_SOURCES.CV, COMMAND_CODES.PARAR, {
-          origin: CONFIG.ORIGENES.CV,
-          label: "PARAR (Ambos puños 0 ms)"
-        });
+        this.arbitrator
+          .dispatchFromSource(INPUT_SOURCES.CV, COMMAND_CODES.PARAR, {
+            origin: CONFIG.ORIGENES.CV,
+            label: "PARAR (Ambos puños 0 ms)"
+          })
+          .catch(() => {});
       }
       this._emitStatus();
       return;
@@ -228,10 +285,12 @@ export class CvInputController {
         if (CONTINUOUS_SET.has(this.activeCommandCode)) {
           this.activeCommandCode = COMMAND_CODES.PARAR;
           this.lastDispatchedGestureId = "PARAR";
-          this.arbitrator.dispatchFromSource(INPUT_SOURCES.CV, COMMAND_CODES.PARAR, {
-            origin: CONFIG.ORIGENES.CV,
-            label: result.ambiguous ? "PARAR (Conflicto gestos)" : "PARAR (Pérdida 200 ms)"
-          });
+          this.arbitrator
+            .dispatchFromSource(INPUT_SOURCES.CV, COMMAND_CODES.PARAR, {
+              origin: CONFIG.ORIGENES.CV,
+              label: result.ambiguous ? "PARAR (Conflicto gestos)" : "PARAR (Pérdida 200 ms)"
+            })
+            .catch(() => {});
         }
       }
       this._emitStatus();
@@ -269,10 +328,12 @@ export class CvInputController {
       if (CONTINUOUS_SET.has(this.activeCommandCode)) {
         this.activeCommandCode = COMMAND_CODES.PARAR;
         this.lastDispatchedGestureId = "PARAR";
-        this.arbitrator.dispatchFromSource(INPUT_SOURCES.CV, COMMAND_CODES.PARAR, {
-          origin: CONFIG.ORIGENES.CV,
-          label: "PARAR (Retorno a neutral CV)"
-        });
+        this.arbitrator
+          .dispatchFromSource(INPUT_SOURCES.CV, COMMAND_CODES.PARAR, {
+            origin: CONFIG.ORIGENES.CV,
+            label: "PARAR (Retorno a neutral CV)"
+          })
+          .catch(() => {});
       } else {
         this.activeCommandCode = null;
         this.lastDispatchedGestureId = "NEUTRAL";
@@ -289,11 +350,13 @@ export class CvInputController {
     this.activeCommandCode = commandCode;
     this.lastDispatchedGestureId = gestureId;
     const entry = KNOWN_CATALOG[commandCode];
-    this.arbitrator.dispatchFromSource(INPUT_SOURCES.CV, commandCode, {
-      origin: CONFIG.ORIGENES.CV,
-      label: `CV · ${entry?.label || gestureId}`,
-      commandKey: gestureId
-    });
+    this.arbitrator
+      .dispatchFromSource(INPUT_SOURCES.CV, commandCode, {
+        origin: CONFIG.ORIGENES.CV,
+        label: `CV · ${entry?.label || gestureId}`,
+        commandKey: gestureId
+      })
+      .catch(() => {});
     this._emitStatus();
   }
 

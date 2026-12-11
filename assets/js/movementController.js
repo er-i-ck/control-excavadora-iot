@@ -109,6 +109,12 @@ class MovementController {
           commandKey,
           fromJoystick: Boolean(options.fromJoystick)
         });
+        if (currentSeq !== this.requestSequence && !isPulseCommand) {
+          return false;
+        }
+        if (result?.superseded) {
+          return false;
+        }
         if (!result?.ok) {
           this.activeCommandKey = null;
           uiState.setButtonState(commandKey, result?.blocked ? "idle" : "error");

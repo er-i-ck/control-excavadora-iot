@@ -40,6 +40,7 @@ export class SensorInputController {
     this.activeCranePulse = null;
     this.requireNeutralAfterAction = false;
     this._pulseTimerId = null;
+    this._lastTelemetryEmitMs = -Infinity;
 
     this.statusText = "Sensores inactivos";
     this.lastTelemetry = {
@@ -62,6 +63,13 @@ export class SensorInputController {
         }
       }
     });
+  }
+
+  hasActiveMotion() {
+    return (
+      Boolean(this.activeCranePulse) ||
+      (this.holdEnabled && CONTINUOUS_SET.has(this.activeCommandCode))
+    );
   }
 
   _getAllowedCodes() {
@@ -194,8 +202,8 @@ export class SensorInputController {
     return { ok: true };
   }
 
-  async stop(reason = "SENSORES_DETENIDOS") {
-    const hadMotion = this.holdEnabled && CONTINUOUS_SET.has(this.activeCommandCode);
+  async stop(reason = "SENSORES_DETENIDOS", { suppressStop = false } = {}) {
+    const hadMotion = this.hasActiveMotion();
     this.holdEnabled = false;
     this.lastOrientationNeutral = false;
     this._clearPulseTimer();
@@ -208,17 +216,19 @@ export class SensorInputController {
     this.statusText = `Sensores detenidos (${reason})`;
     this._emitStatus();
 
-    if (hadMotion && this.arbitrator.isSourceActive(INPUT_SOURCES.SENSORES)) {
-      await this.arbitrator.dispatchFromSource(INPUT_SOURCES.SENSORES, COMMAND_CODES.PARAR, {
-        origin: CONFIG.ORIGENES.SENSORES,
-        label: `PARAR (${reason})`
-      });
+    if (!suppressStop && hadMotion && this.arbitrator.isSourceActive(INPUT_SOURCES.SENSORES)) {
+      await this.arbitrator
+        .dispatchFromSource(INPUT_SOURCES.SENSORES, COMMAND_CODES.PARAR, {
+          origin: CONFIG.ORIGENES.SENSORES,
+          label: `PARAR (${reason})`
+        })
+        .catch(() => {});
     }
   }
 
-  async deactivate(reason = "CAMBIO_FUENTE") {
+  async deactivate(reason = "CAMBIO_FUENTE", { suppressStop = false } = {}) {
     if (this.manager.isActive() || this.holdEnabled) {
-      await this.stop(reason);
+      await this.stop(reason, { suppressStop });
     }
   }
 
@@ -254,6 +264,7 @@ export class SensorInputController {
     this.orientationState = evaluation.nextState;
     this.lastOrientationNeutral = Boolean(evaluation.isNeutral);
 
+    const prevGestureTelemetry = this.lastTelemetry.gestureId;
     this.lastTelemetry = {
       ...this.lastTelemetry,
       alphaRel: evaluation.telemetry.alphaRel,
@@ -261,9 +272,10 @@ export class SensorInputController {
       gammaRel: evaluation.telemetry.gammaRel,
       gestureId: evaluation.gestureId
     };
+    const telemetryChangedGesture = prevGestureTelemetry !== evaluation.gestureId;
 
     if (!this.holdEnabled) {
-      this._emitStatus();
+      this._emitStatus(telemetryChangedGesture);
       return;
     }
 
@@ -274,7 +286,7 @@ export class SensorInputController {
 
     if (this.activeCranePulse) {
       this.candidate = null;
-      this._emitStatus();
+      this._emitStatus(telemetryChangedGesture);
       return;
     }
 
@@ -283,48 +295,54 @@ export class SensorInputController {
         this.requireNeutralAfterAction = false;
       }
       this.candidate = null;
+      let dispatchedStop = false;
       if (CONTINUOUS_SET.has(this.activeCommandCode)) {
+        dispatchedStop = true;
         this.activeCommandCode = COMMAND_CODES.PARAR;
         this.lastDispatchedGestureId = "PARAR";
-        this.arbitrator.dispatchFromSource(INPUT_SOURCES.SENSORES, COMMAND_CODES.PARAR, {
-          origin: CONFIG.ORIGENES.SENSORES,
-          label: evaluation.conflict ? "PARAR (Conflicto ejes)" : "PARAR (Neutral sensores)"
-        });
+        this.arbitrator
+          .dispatchFromSource(INPUT_SOURCES.SENSORES, COMMAND_CODES.PARAR, {
+            origin: CONFIG.ORIGENES.SENSORES,
+            label: evaluation.conflict ? "PARAR (Conflicto ejes)" : "PARAR (Neutral sensores)"
+          })
+          .catch(() => {});
       }
-      this._emitStatus();
+      this._emitStatus(dispatchedStop || telemetryChangedGesture);
       return;
     }
 
     if (this.requireNeutralAfterAction || !evaluation.commandCode) {
-      this._emitStatus();
+      this._emitStatus(telemetryChangedGesture);
       return;
     }
 
     const nowMs = sample.timestampMs;
     if (!this.candidate || this.candidate.gestureId !== evaluation.gestureId) {
       this.candidate = { gestureId: evaluation.gestureId, commandCode: evaluation.commandCode, sinceMs: nowMs };
-      this._emitStatus();
+      this._emitStatus(telemetryChangedGesture);
       return;
     }
 
     if (nowMs - this.candidate.sinceMs < DEFAULT_SENSOR_CONFIG.stabilityMs) {
-      this._emitStatus();
+      this._emitStatus(false);
       return;
     }
 
     if (this.activeCommandCode === evaluation.commandCode) {
-      this._emitStatus();
+      this._emitStatus(false);
       return;
     }
 
     this.activeCommandCode = evaluation.commandCode;
     this.lastDispatchedGestureId = evaluation.gestureId;
-    this.arbitrator.dispatchFromSource(INPUT_SOURCES.SENSORES, evaluation.commandCode, {
-      origin: CONFIG.ORIGENES.SENSORES,
-      label: `Sensores · ${evaluation.gestureId}`,
-      commandKey: evaluation.gestureId
-    });
-    this._emitStatus();
+    this.arbitrator
+      .dispatchFromSource(INPUT_SOURCES.SENSORES, evaluation.commandCode, {
+        origin: CONFIG.ORIGENES.SENSORES,
+        label: `Sensores · ${evaluation.gestureId}`,
+        commandKey: evaluation.gestureId
+      })
+      .catch(() => {});
+    this._emitStatus(true);
   }
 
   _onMotionSample(sample) {
@@ -343,7 +361,7 @@ export class SensorInputController {
     };
 
     if (!this.holdEnabled) {
-      this._emitStatus();
+      this._emitStatus(false);
       return;
     }
 
@@ -354,12 +372,14 @@ export class SensorInputController {
       this.lastDispatchedGestureId = shakeEval.gestureId;
       this.activeCranePulse = shakeEval.activePulse;
 
-      this.arbitrator.dispatchFromSource(INPUT_SOURCES.SENSORES, shakeEval.commandCode, {
-        origin: CONFIG.ORIGENES.SENSORES,
-        durationMs: DEFAULT_SENSOR_CONFIG.cranePulseMs,
-        label: `Sacudida · ${shakeEval.gestureId} (${DEFAULT_SENSOR_CONFIG.cranePulseMs} ms)`,
-        commandKey: shakeEval.gestureId
-      });
+      this.arbitrator
+        .dispatchFromSource(INPUT_SOURCES.SENSORES, shakeEval.commandCode, {
+          origin: CONFIG.ORIGENES.SENSORES,
+          durationMs: DEFAULT_SENSOR_CONFIG.cranePulseMs,
+          label: `Sacudida · ${shakeEval.gestureId} (${DEFAULT_SENSOR_CONFIG.cranePulseMs} ms)`,
+          commandKey: shakeEval.gestureId
+        })
+        .catch(() => {});
 
       this._clearPulseTimer();
       this._pulseTimerId = setTimeout(() => {
@@ -368,30 +388,39 @@ export class SensorInputController {
         if (this.holdEnabled && this.arbitrator.isSourceActive(INPUT_SOURCES.SENSORES)) {
           this.activeCommandCode = COMMAND_CODES.PARAR;
           this.lastDispatchedGestureId = "PARAR";
-          this.arbitrator.dispatchFromSource(INPUT_SOURCES.SENSORES, COMMAND_CODES.PARAR, {
-            origin: CONFIG.ORIGENES.SENSORES,
-            label: "PARAR (Fin pulso grúa 500 ms)"
-          });
+          this.arbitrator
+            .dispatchFromSource(INPUT_SOURCES.SENSORES, COMMAND_CODES.PARAR, {
+              origin: CONFIG.ORIGENES.SENSORES,
+              label: "PARAR (Fin pulso grúa 500 ms)"
+            })
+            .catch(() => {});
         }
-        this._emitStatus();
+        this._emitStatus(true);
       }, DEFAULT_SENSOR_CONFIG.cranePulseMs);
+      this._emitStatus(true);
+      return;
     }
 
-    this._emitStatus();
+    this._emitStatus(false);
   }
 
   _handleStaleFault() {
+    const shouldStop = this.hasActiveMotion() || this.holdEnabled;
     this.holdEnabled = false;
     this._clearPulseTimer();
     this.activeCranePulse = null;
-    this.statusText = "Muestra obsoleta (>1000 ms): desarmado y PARAR (5)";
-    if (this.arbitrator.isSourceActive(INPUT_SOURCES.SENSORES)) {
-      this.arbitrator.dispatchFromSource(INPUT_SOURCES.SENSORES, COMMAND_CODES.PARAR, {
-        origin: CONFIG.ORIGENES.SENSORES,
-        label: "PARAR (Watchdog sensor 1000 ms)"
-      });
+    this.statusText = shouldStop
+      ? "Muestra obsoleta (>1000 ms): desarmado y PARAR (5)"
+      : "Muestra obsoleta (>1000 ms): sensores en espera";
+    if (shouldStop && this.arbitrator.isSourceActive(INPUT_SOURCES.SENSORES)) {
+      this.arbitrator
+        .dispatchFromSource(INPUT_SOURCES.SENSORES, COMMAND_CODES.PARAR, {
+          origin: CONFIG.ORIGENES.SENSORES,
+          label: "PARAR (Watchdog sensor 1000 ms)"
+        })
+        .catch(() => {});
     }
-    this._emitStatus();
+    this._emitStatus(true);
   }
 
   _clearPulseTimer() {
@@ -415,7 +444,14 @@ export class SensorInputController {
     };
   }
 
-  _emitStatus() {
+  _emitStatus(force = true) {
+    const now = typeof performance !== "undefined" && typeof performance.now === "function"
+      ? performance.now()
+      : Date.now();
+    if (!force && now - this._lastTelemetryEmitMs < 100) {
+      return;
+    }
+    this._lastTelemetryEmitMs = now;
     this.onStatusUpdate?.(this.getSnapshot());
   }
 }

@@ -104,6 +104,13 @@ const CLAUSE_CONJUNCTION_REGEX = /(\b(?:y|e)\b|,|;)/i;
 
 function hasMultipleOrders(text) {
   if (MULTI_ORDER_CONNECTOR_REGEX.test(text)) return true;
+  if (/\bizquierda\b/i.test(text) && /\bderecha\b/i.test(text)) return true;
+  if (/\b(adelante|avanza|avanzar|frente)\b/i.test(text) && /\b(atr[aá]s|retrocede|retroceder|reversa)\b/i.test(text)) {
+    return true;
+  }
+  if (/\b(sube|subir|arriba|levanta|levantar|eleva|elevar)\b/i.test(text) && /\b(baja|bajar|abajo|desciende|descender)\b/i.test(text)) {
+    return true;
+  }
   const matched = new Set();
   for (const [name, regex] of ACTION_GROUPS) {
     if (regex.test(text)) matched.add(name);
@@ -544,7 +551,7 @@ export class VoiceInputController {
     if (shouldPulseStop) {
       this._pulseTimerId = setTimeout(async () => {
         if (confirmedEpoch !== this.epoch) return;
-        if (this.arbitrator.twinSync.isRealArmed() && this.arbitrator.isSourceActive(INPUT_SOURCES.VOZ)) {
+        if (this.arbitrator.twinSync.isRealMode() && this.arbitrator.isSourceActive(INPUT_SOURCES.VOZ)) {
           await this.arbitrator.dispatchFromSource(INPUT_SOURCES.VOZ, STOP_COMMAND_CODE, {
             origin: CONFIG.ORIGENES.VOZ_IA,
             label: "PARAR (Fin pulso voz IA)"
@@ -566,16 +573,21 @@ export class VoiceInputController {
     return { executed: true, dispatchRes };
   }
 
-  async deactivate(reason = "CAMBIO_FUENTE") {
+  hasActiveMotion() {
+    return this.state === VOICE_STATES.CONFIRMADO || this._pulseTimerId !== null;
+  }
+
+  async deactivate(reason = "CAMBIO_FUENTE", { suppressStop = false } = {}) {
     const wasConfirmedRemote =
-      this.state === VOICE_STATES.CONFIRMADO && this.arbitrator.twinSync.isRealArmed();
+      (this.state === VOICE_STATES.CONFIRMADO || this._pulseTimerId !== null) &&
+      this.arbitrator.twinSync.isRealMode();
     this.habilitado = false;
     this._invalidateEpoch();
     await this.audioManager.cancelRecording().catch(() => {});
     this.aiClient.abortPending();
     this.state = VOICE_STATES.DESARMADO;
     this.lastError = null;
-    if (wasConfirmedRemote && this.arbitrator.isSourceActive(INPUT_SOURCES.VOZ)) {
+    if (!suppressStop && wasConfirmedRemote && this.arbitrator.isSourceActive(INPUT_SOURCES.VOZ)) {
       await this.arbitrator.dispatchFromSource(INPUT_SOURCES.VOZ, STOP_COMMAND_CODE, {
         origin: CONFIG.ORIGENES.STOP,
         label: `PARAR (${reason})`

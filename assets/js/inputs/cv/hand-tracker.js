@@ -27,10 +27,12 @@ export class HandTracker {
   constructor() {
     this.handLandmarker = null;
     this.delegateUsed = null;
+    this.preferCpu = false;
     this.loadingPromise = null;
 
     this.rafId = null;
     this.running = false;
+    this._loopToken = 0;
     this.lastVideoTime = -1;
     this.lastTimestampMs = 0;
     this.lastProcessedWallMs = 0;
@@ -48,13 +50,18 @@ export class HandTracker {
     }
   }
 
-  async init({ onStatus = null } = {}) {
-    if (this.handLandmarker) {
+  async init({ onStatus = null, forceCpu = false } = {}) {
+    if (forceCpu) {
+      this.preferCpu = true;
+    }
+    if (this.handLandmarker && !(this.preferCpu && this.delegateUsed !== "CPU")) {
       return { delegate: this.delegateUsed };
     }
     if (this.loadingPromise) {
       return this.loadingPromise;
     }
+
+    const useCpuOnly = Boolean(forceCpu || this.preferCpu);
 
     this.loadingPromise = (async () => {
       onStatus?.(`Cargando MediaPipe @${MEDIAPIPE_CONFIG.VERSION}...`);
@@ -71,6 +78,16 @@ export class HandTracker {
         minTrackingConfidence: MEDIAPIPE_CONFIG.MIN_TRACKING_CONFIDENCE
       };
 
+      if (useCpuOnly) {
+        onStatus?.("Inicializando HandLandmarker (CPU)...");
+        this.handLandmarker = await HandLandmarker.createFromOptions(fileset, {
+          baseOptions: { ...baseOptionsCommon, delegate: "CPU" },
+          ...sharedConfig
+        });
+        this.delegateUsed = "CPU";
+        return { delegate: this.delegateUsed };
+      }
+
       try {
         onStatus?.("Inicializando HandLandmarker (GPU)...");
         this.handLandmarker = await HandLandmarker.createFromOptions(fileset, {
@@ -79,6 +96,7 @@ export class HandTracker {
         });
         this.delegateUsed = "GPU";
       } catch (gpuError) {
+        this.preferCpu = true;
         onStatus?.(`GPU no disponible (${gpuError?.message ?? "fallback"}); usando CPU...`);
         this.handLandmarker = await HandLandmarker.createFromOptions(fileset, {
           baseOptions: { ...baseOptionsCommon, delegate: "CPU" },
@@ -98,12 +116,13 @@ export class HandTracker {
     }
   }
 
-  startLoop({ videoEl, canvasEl, onFrame, onError }) {
+  startLoop({ videoEl, canvasEl, onFrame, onError, onDelegateFallback = null }) {
     this.stopLoop();
     if (!this.handLandmarker) {
       throw new Error("HandLandmarker no está inicializado.");
     }
 
+    const loopToken = ++this._loopToken;
     this.running = true;
     this.lastVideoTime = -1;
     this.lastProcessedWallMs = 0;
@@ -111,7 +130,7 @@ export class HandTracker {
     const ctx = canvasEl.getContext("2d");
 
     const tick = () => {
-      if (!this.running) return;
+      if (!this.running || loopToken !== this._loopToken) return;
 
       try {
         if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
@@ -138,12 +157,32 @@ export class HandTracker {
           }
         }
       } catch (err) {
+        if (this.delegateUsed === "GPU") {
+          this.dispose();
+          this.preferCpu = true;
+          const fallbackToken = this._loopToken;
+          onDelegateFallback?.({
+            phase: "retrying",
+            message: "GPU WebGL falló en inferencia; cambiando a CPU..."
+          });
+          this.init({ forceCpu: true })
+            .then(() => {
+              if (fallbackToken !== this._loopToken) return;
+              onDelegateFallback?.({ phase: "ready", delegate: "CPU" });
+              this.startLoop({ videoEl, canvasEl, onFrame, onError, onDelegateFallback });
+            })
+            .catch((cpuErr) => {
+              if (fallbackToken !== this._loopToken) return;
+              onError?.(cpuErr);
+            });
+          return;
+        }
         this.stopLoop();
         onError?.(err);
         return;
       }
 
-      if (this.running) {
+      if (this.running && loopToken === this._loopToken) {
         this.rafId = window.requestAnimationFrame(tick);
       }
     };
@@ -152,6 +191,7 @@ export class HandTracker {
   }
 
   stopLoop() {
+    this._loopToken += 1;
     this.running = false;
     if (this.rafId !== null) {
       window.cancelAnimationFrame(this.rafId);

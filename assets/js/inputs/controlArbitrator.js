@@ -86,14 +86,16 @@ export class ControlArbitrator {
       return { ok: true, activeSource: this.activeSource, changed: false };
     }
 
-    // 1. Detener movimiento en curso antes de ceder el control
-    await this._haltBeforeSwitch(reason);
+    const hadActiveMotion = this._hasActiveMotionOrPulse();
 
-    // 2. Desactivar y liberar recursos de todas las demás fuentes
+    // 1. Detener movimiento en curso una sola vez antes de ceder el control
+    await this._haltBeforeSwitch(reason, hadActiveMotion);
+
+    // 2. Desactivar y liberar recursos locales de todas las demás fuentes (sin duplicar PARAR)
     for (const [id, handler] of this.sources.entries()) {
       if (id !== nextSource && typeof handler?.deactivate === "function") {
         try {
-          await handler.deactivate(reason);
+          await handler.deactivate(reason, { suppressStop: true });
         } catch {
           // Ignorar errores al liberar hardware previo
         }
@@ -159,30 +161,45 @@ export class ControlArbitrator {
       }
     }
 
-    // 2. Cancelar secuencia DEMO en RDS si estaba corriendo en modo REAL
-    if (this.twinSync.isRealMode() && this.demoController) {
-      try {
-        await this.demoController.cancelarDemoActiva?.(true);
-      } catch {
-        // Continuar igualmente con PARAR (5)
-      }
-    }
-
-    // 3. Parar 3D inmediato + envío de PARAR (5) con origen CONTROL-STOP si está en REAL
+    // 2. Parar 3D inmediato + envío prioritario de PARAR (5) sin bloquearse por DEMO
     const stopRes = await this.twinSync.dispatchCommand(CONFIG.COMANDOS.PARAR.codigo, {
       origin: CONFIG.ORIGENES.STOP,
       label: "STOP GLOBAL (0 ms)",
       isEmergencyStop: true
     });
 
+    // 3. Cancelar DEMO en RDS únicamente si había una DEMO activa (sin retrasar PARAR 5)
+    const demoActive = Boolean(
+      this.demoController?.isRunning?.() ?? this.twinSync.uiState?.isDemoCurrentlyRunning?.()
+    );
+    if (this.twinSync.isRealMode() && demoActive && this.demoController?.cancelarDemoActiva) {
+      Promise.resolve(this.demoController.cancelarDemoActiva(true)).catch(() => {});
+    }
+
     this._syncJoystickLock();
     this.onEmergencyStop?.(reason, stopRes);
     return { stopped: true, reason, stopRes };
   }
 
-  async _haltBeforeSwitch(reason) {
+  _hasActiveMotionOrPulse() {
+    const motionCode = this.twinSync.motionEngine?.state?.activeMotionCode;
+    if (motionCode !== undefined && motionCode !== CONFIG.COMANDOS.PARAR.codigo) {
+      return true;
+    }
+    if (this.twinSync._movementInFlight || (this.twinSync.pendingHttpCommands?.length || 0) > 0) {
+      return true;
+    }
+    for (const handler of this.sources.values()) {
+      if (typeof handler?.hasActiveMotion === "function" && handler.hasActiveMotion()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async _haltBeforeSwitch(reason, shouldRemoteStop = this._hasActiveMotionOrPulse()) {
     this.twinSync.motionEngine.stopImmediate(reason);
-    if (this.twinSync.isRealArmed()) {
+    if (shouldRemoteStop && this.twinSync.isRealArmed()) {
       await this.twinSync.dispatchCommand(CONFIG.COMANDOS.PARAR.codigo, {
         origin: CONFIG.ORIGENES.STOP,
         label: `PARAR (${reason})`,
@@ -205,13 +222,14 @@ export class ControlArbitrator {
     this._lifecycleBound = true;
 
     const releaseAutomatedResources = (reason) => {
+      const shouldRemoteStop = this._hasActiveMotionOrPulse();
       this.twinSync.motionEngine.stopImmediate(reason);
       for (const [id, handler] of this.sources.entries()) {
         if (id !== INPUT_SOURCES.MANUAL && typeof handler?.deactivate === "function") {
-          Promise.resolve(handler.deactivate(reason)).catch(() => {});
+          Promise.resolve(handler.deactivate(reason, { suppressStop: true })).catch(() => {});
         }
       }
-      if (this.twinSync.isRealArmed()) {
+      if (shouldRemoteStop && this.twinSync.isRealArmed()) {
         this.twinSync
           .dispatchCommand(CONFIG.COMANDOS.PARAR.codigo, {
             origin: CONFIG.ORIGENES.STOP,
@@ -238,7 +256,7 @@ export class ControlArbitrator {
       this.twinSync.handleOffline();
       for (const [id, handler] of this.sources.entries()) {
         if (id !== INPUT_SOURCES.MANUAL && typeof handler?.deactivate === "function") {
-          Promise.resolve(handler.deactivate("RED_OFFLINE")).catch(() => {});
+          Promise.resolve(handler.deactivate("RED_OFFLINE", { suppressStop: true })).catch(() => {});
         }
       }
     });

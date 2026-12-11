@@ -11,30 +11,53 @@ class ApiClient {
     this.baseUrl = CONFIG.API_BASE_URL;
     this.defaultTimeout = CONFIG.HTTP_TIMEOUT_MS;
     this.onUnauthorizedCallback = null;
+    this._activeMovementAbortController = null;
   }
 
   onUnauthorized(callback) {
     this.onUnauthorizedCallback = callback;
   }
 
+  abortInFlightMovement() {
+    if (this._activeMovementAbortController) {
+      try {
+        this._activeMovementAbortController.abort();
+      } catch {
+        // ignorar
+      }
+      this._activeMovementAbortController = null;
+    }
+  }
+
   async request(endpoint, options = {}, timeoutMs = this.defaultTimeout) {
     const controller = new AbortController();
     const timerId = setTimeout(() => controller.abort(), timeoutMs);
 
+    const { skipAuth: rawSkipAuth, signal: externalSignal, ...fetchOptions } = options || {};
     const url = `${this.baseUrl}${endpoint}`;
     const token = sessionStore.getToken();
-    const skipAuth = Boolean(options.skipAuth);
+    const skipAuth = Boolean(rawSkipAuth);
+
+    let onExternalAbort = null;
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        onExternalAbort = () => controller.abort();
+        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
 
     const headers = {
       Accept: "application/json",
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(fetchOptions.body ? { "Content-Type": "application/json" } : {}),
       ...(!skipAuth && token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {})
+      ...(fetchOptions.headers || {})
     };
 
     try {
       const response = await fetch(url, {
-        ...options,
+        ...fetchOptions,
         headers,
         signal: controller.signal,
         cache: "no-store"
@@ -69,9 +92,20 @@ class ApiClient {
     } catch (error) {
       clearTimeout(timerId);
       if (error.name === "AbortError") {
+        if (externalSignal?.aborted) {
+          const supersededErr = new Error("Movimiento reemplazado o cancelado por comando prioritario.");
+          supersededErr.name = "MovementSupersededError";
+          supersededErr.abortedByNewerCommand = true;
+          supersededErr.status = 0;
+          throw supersededErr;
+        }
         throw new Error("Tiempo de espera agotado al contactar el servidor AWS.");
       }
       throw error;
+    } finally {
+      if (externalSignal && onExternalAbort) {
+        externalSignal.removeEventListener("abort", onExternalAbort);
+      }
     }
   }
 
@@ -215,11 +249,31 @@ class ApiClient {
       id_comando: codigo,
       origen: safeOrigin
     };
-    const res = await this.request(CONFIG.ENDPOINTS.REGISTRAR_MOVIMIENTO, {
-      method: "POST",
-      body: JSON.stringify(payload)
-    });
-    return { ...res, acceptedByBackendOnly: true };
+
+    this.abortInFlightMovement();
+
+    if (codigo === CONFIG.COMANDOS.PARAR.codigo) {
+      const res = await this.request(CONFIG.ENDPOINTS.REGISTRAR_MOVIMIENTO, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      return { ...res, acceptedByBackendOnly: true };
+    }
+
+    const moveCtrl = new AbortController();
+    this._activeMovementAbortController = moveCtrl;
+    try {
+      const res = await this.request(CONFIG.ENDPOINTS.REGISTRAR_MOVIMIENTO, {
+        method: "POST",
+        body: JSON.stringify(payload),
+        signal: moveCtrl.signal
+      });
+      return { ...res, acceptedByBackendOnly: true };
+    } finally {
+      if (this._activeMovementAbortController === moveCtrl) {
+        this._activeMovementAbortController = null;
+      }
+    }
   }
 
   // ===== DEMOS (EJECUCIÓN Y EDITOR VISUAL) =====

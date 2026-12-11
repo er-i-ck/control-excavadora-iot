@@ -14,6 +14,7 @@ class WsClient {
     this.reconnectTimer = null;
     this.pingTimer = null;
     this.lastPongAtMs = 0;
+    this.awaitingPong = false;
     this.manualDisconnect = false;
     this.hasConnectedOnce = false;
     this.reconnectAttempts = 0;
@@ -54,12 +55,24 @@ class WsClient {
 
   _startKeepAlive() {
     this._stopKeepAlive();
+    this.awaitingPong = false;
     const intervalMs = CONFIG.WS_PING_INTERVAL_MS || 25000;
     this.pingTimer = setInterval(() => {
       if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+        if (this.awaitingPong) {
+          this._stopKeepAlive();
+          try {
+            this.socket.close(4000, "PONG_TIMEOUT");
+          } catch {
+            // ignorar
+          }
+          return;
+        }
         try {
+          this.awaitingPong = true;
           this.socket.send("ping");
         } catch {
+          this.awaitingPong = false;
           // Si falla el envío, el listener close/error manejará la desconexión
         }
       }
@@ -67,6 +80,7 @@ class WsClient {
   }
 
   _stopKeepAlive() {
+    this.awaitingPong = false;
     if (this.pingTimer) {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
@@ -238,6 +252,7 @@ class WsClient {
 
     const evento = String(payload.evento || "EVENTO").trim().toUpperCase();
     if (evento === "PONG") {
+      this.awaitingPong = false;
       this.lastPongAtMs = Date.now();
       return;
     }

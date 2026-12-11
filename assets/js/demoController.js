@@ -19,6 +19,28 @@ class DemoController {
     this.currentDemoDurationMs = 15000;
     this.autoUnlockTimer = null;
     this.initialized = false;
+    this.realArmedGuard = null;
+    this._isRealArmed = false;
+  }
+
+  setRealArmedGuard(guardFn) {
+    this.realArmedGuard = typeof guardFn === "function" ? guardFn : null;
+    this.syncRealArmedState(this.realArmedGuard ? this.realArmedGuard() : this._isRealArmed);
+  }
+
+  isRunning() {
+    return uiState.isDemoCurrentlyRunning();
+  }
+
+  syncRealArmedState(isRealArmed = this.realArmedGuard ? this.realArmedGuard() : this._isRealArmed) {
+    this._isRealArmed = Boolean(isRealArmed);
+    if (!this.btnStart) return;
+    const isGuest = sessionStore.getRole() === "INVITADO";
+    const running = uiState.isDemoCurrentlyRunning();
+    this.btnStart.disabled = !this._isRealArmed || running || isGuest;
+    this.btnStart.title = this._isRealArmed
+      ? "Iniciar secuencia DEMO en RDS"
+      : "Requiere modo REAL ARMADO para ejecutar DEMOs en el vehículo físico";
   }
 
   async init() {
@@ -92,6 +114,8 @@ class DemoController {
       await this.mostrarPasosDemo(this.demos[0].id_demo);
     } catch {
       this.selectEl.innerHTML = '<option value="">No se pudo cargar el catálogo de DEMOs</option>';
+    } finally {
+      this.syncRealArmedState();
     }
   }
 
@@ -138,6 +162,12 @@ class DemoController {
 
   async iniciarDemoSeleccionada() {
     if (uiState.isDemoCurrentlyRunning()) return;
+    const isRealArmed = this.realArmedGuard ? Boolean(this.realArmedGuard()) : this._isRealArmed;
+    if (!isRealArmed) {
+      this.syncRealArmedState(false);
+      uiState.showAlert("Las secuencias DEMO (RDS) requieren cambiar a modo REAL y pulsar 'Armar REAL'.");
+      return;
+    }
     const idVehiculo = sessionStore.getActiveVehicleId();
     const idDemo = this.selectEl ? this.selectEl.value : "";
 
@@ -147,6 +177,7 @@ class DemoController {
     }
 
     uiState.syncDemoLockState(true, `Ejecutando DEMO #${idDemo}...`, "warning text-dark");
+    this.syncRealArmedState(isRealArmed);
     uiState.markCommandRequested(`Iniciar DEMO #${idDemo}`, idDemo);
     this._programarDesbloqueoRespaldo(this.currentDemoDurationMs + 1500);
 
@@ -156,6 +187,7 @@ class DemoController {
     } catch (error) {
       this._clearAutoUnlockTimer();
       uiState.syncDemoLockState(false, "Inactiva", "secondary");
+      this.syncRealArmedState();
       uiState.showAlert(`No se pudo iniciar la DEMO: ${error.message}`);
     }
   }
@@ -168,11 +200,13 @@ class DemoController {
     try {
       const res = await apiClient.cancelarDemo(idVehiculo);
       uiState.syncDemoLockState(false, "Cancelada", "secondary");
+      this.syncRealArmedState();
       if (!silent) {
         uiState.markCommandAcceptedByApi("DEMO Cancelada", res.status);
       }
     } catch (error) {
       uiState.syncDemoLockState(false, "Inactiva", "secondary");
+      this.syncRealArmedState();
       if (!silent) {
         uiState.showAlert(`Error al cancelar DEMO: ${error.message}`);
       }
@@ -184,9 +218,13 @@ class DemoController {
     if (evento === "FIN_DEMO" || evento === "DEMO_FINALIZADA") {
       this._clearAutoUnlockTimer();
       uiState.syncDemoLockState(false, "Finalizada", "success");
+      this.syncRealArmedState();
     } else if (evento === "DEMO_CANCELADA") {
       this._clearAutoUnlockTimer();
       uiState.syncDemoLockState(false, "Cancelada", "secondary");
+      this.syncRealArmedState();
+    } else if (evento === "INICIO_DEMO" || evento === "MOVIMIENTO_DEMO") {
+      this.syncRealArmedState();
     }
   }
 
@@ -195,6 +233,7 @@ class DemoController {
     this.autoUnlockTimer = setTimeout(() => {
       if (uiState.isDemoCurrentlyRunning()) {
         uiState.syncDemoLockState(false, "Finalizada", "success");
+        this.syncRealArmedState();
       }
     }, timeoutMs);
   }

@@ -17,7 +17,7 @@ import {
   createInitialTwinState,
   degToRad,
   stepTwinKinematics
-} from "./twin-kinematics.js";
+} from "./twin-kinematics.js?v=22";
 
 const COLORS = Object.freeze({
   AMBER_BODY: 0xe89c14,
@@ -1017,10 +1017,17 @@ class EngineAudioSynth {
     this.ctx = null;
     this.osc = null;
     this.gain = null;
+    this._lastActive = null;
   }
 
   sync(active) {
-    if (!active) {
+    const nextActive = Boolean(active);
+    if (this._lastActive === nextActive && (!nextActive || this.ctx?.state !== "suspended")) {
+      return;
+    }
+    this._lastActive = nextActive;
+
+    if (!nextActive) {
       if (this.gain && this.ctx) {
         this.gain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.04);
       }
@@ -1066,6 +1073,7 @@ class EngineAudioSynth {
       this.ctx.close().catch(() => {});
       this.ctx = null;
     }
+    this._lastActive = null;
   }
 }
 
@@ -1101,6 +1109,7 @@ export class ExcavatorTwinViewer {
     this._onWindowResize = null;
     this._onOrientationChange = null;
     this._orientationTimer = null;
+    this._envDisposables = [];
   }
 
   mount() {
@@ -1158,6 +1167,7 @@ export class ExcavatorTwinViewer {
     fillLight.position.set(-0.28, 0.22, -0.20);
     this.scene.add(fillLight);
 
+    this._envDisposables = [];
     // Suelo y cuadrícula métrica (0.10 m principal, 0.01 m secundaria)
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(4, 4),
@@ -1166,20 +1176,24 @@ export class ExcavatorTwinViewer {
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
+    this._envDisposables.push(ground);
 
     const subGrid = new THREE.GridHelper(2.0, 200, 0x1e293b, 0x172033);
     subGrid.position.y = 0.0001;
     this.scene.add(subGrid);
+    this._envDisposables.push(subGrid);
 
     const mainGrid = new THREE.GridHelper(2.0, 20, 0x38bdf8, 0x26354d);
     mainGrid.position.y = 0.0002;
     this.scene.add(mainGrid);
+    this._envDisposables.push(mainGrid);
 
     // Ejes de referencia (10 cm)
     this.axesHelper = new THREE.AxesHelper(0.10);
     this.axesHelper.position.y = 0.0004;
     this.axesHelper.visible = false;
     this.scene.add(this.axesHelper);
+    this._envDisposables.push(this.axesHelper);
 
     // Modelo articulado
     this.rig = createExcavatorRig();
@@ -1209,7 +1223,7 @@ export class ExcavatorTwinViewer {
       window.requestAnimationFrame(() => this.resize());
     }
 
-    return this.getTelemetry();
+    return this.getTelemetry({ includeEnvelope: Boolean(this.onTelemetry) });
   }
 
   resize() {
@@ -1376,8 +1390,8 @@ export class ExcavatorTwinViewer {
     }
   }
 
-  getTelemetry() {
-    const envelope = this.rig ? this.rig.measureEnvelope() : null;
+  getTelemetry({ includeEnvelope = true } = {}) {
+    const envelope = includeEnvelope && this.rig ? this.rig.measureEnvelope() : null;
     return {
       ...this.state,
       fps: this.fpsValue,
@@ -1434,6 +1448,27 @@ export class ExcavatorTwinViewer {
       this._resizeObserver = null;
     }
     this.controls?.dispose();
+    if (Array.isArray(this._envDisposables)) {
+      for (const obj of this._envDisposables) {
+        if (!obj) continue;
+        this.scene?.remove(obj);
+        if (obj.geometry && typeof obj.geometry.dispose === "function") {
+          obj.geometry.dispose();
+        }
+        if (obj.material) {
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((mat) => mat?.dispose?.());
+          } else if (typeof obj.material.dispose === "function") {
+            obj.material.dispose();
+          }
+        }
+        if (typeof obj.dispose === "function") {
+          obj.dispose();
+        }
+      }
+      this._envDisposables = [];
+    }
+    this.axesHelper = null;
     this.rig?.dispose();
     this.audio?.dispose();
     this.renderer?.dispose();

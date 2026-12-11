@@ -83,6 +83,9 @@ export class TwinMotionEngine {
     this.pendingWssReceivedAtMs = null;
     this.lastWssToRenderLatencyMs = null;
     this.visualResetNotice = null;
+    this._lastTelemetryEmitMs = -Infinity;
+    this._lastEmittedFps = this.fpsValue;
+    this._lastEmittedMotionCode = this.state.activeMotionCode;
   }
 
   async mount(containerEl, { enableAudio = this.enableAudio } = {}) {
@@ -283,11 +286,13 @@ export class TwinMotionEngine {
   step(dtSec, nowMs = nowMonotonicMs()) {
     const dt = clamp(Number(dtSec) || 0, 0, 0.05);
     let autoStoppedReason = null;
+    let stateChanged = false;
 
     if (this.state.powered && this.state.activeMotionCode !== COMMAND_CODES.PARAR) {
       if (this.activeMotionDeadlineMs !== null && nowMs >= this.activeMotionDeadlineMs) {
         autoStoppedReason = "TIMEOUT_AUTORIZADO";
       } else if (dt > 0) {
+        stateChanged = true;
         const code = this.state.activeMotionCode;
         const yawRad = degToRad(this.state.chassisYawDeg);
         const fwdX = Math.sin(yawRad);
@@ -351,6 +356,7 @@ export class TwinMotionEngine {
     }
 
     if (autoStoppedReason) {
+      stateChanged = true;
       this.state.activeMotionCode = COMMAND_CODES.PARAR;
       this.activeMotionDeadlineMs = null;
       this.activeAuthorizedDurationMs = 0;
@@ -358,9 +364,14 @@ export class TwinMotionEngine {
       this.onMotionStopped?.({ reason: autoStoppedReason });
     }
 
-    this._syncViewerAndLatency();
-    this._emitTelemetry();
-    return this.getTelemetry();
+    if (stateChanged || this.pendingWssReceivedAtMs !== null) {
+      this._syncViewerAndLatency();
+    } else if (this.viewer) {
+      this.viewer.renderOnce(this.fpsValue);
+    }
+
+    this._emitTelemetry({ force: Boolean(autoStoppedReason), nowMs });
+    return this.getTelemetry({ includeEnvelope: false });
   }
 
   _syncViewerAndLatency() {
@@ -432,11 +443,11 @@ export class TwinMotionEngine {
     this._emitTelemetry();
   }
 
-  getTelemetry() {
+  getTelemetry({ includeEnvelope = false } = {}) {
     const remainingMs = this.activeMotionDeadlineMs !== null
       ? Math.max(0, Math.round(this.activeMotionDeadlineMs - nowMonotonicMs()))
       : 0;
-    const envelope = this.viewer?.rig ? this.viewer.rig.measureEnvelope() : null;
+    const envelope = includeEnvelope && this.viewer?.rig ? this.viewer.rig.measureEnvelope() : null;
     return {
       ...this.state,
       fps: this.fpsValue,
@@ -450,10 +461,17 @@ export class TwinMotionEngine {
     };
   }
 
-  _emitTelemetry() {
-    if (this.onTelemetry) {
-      this.onTelemetry(this.getTelemetry());
+  _emitTelemetry({ force = true, nowMs = nowMonotonicMs(), includeEnvelope = false } = {}) {
+    if (!this.onTelemetry) return;
+    const fpsChanged = this.fpsValue !== this._lastEmittedFps;
+    const motionChanged = this.state.activeMotionCode !== this._lastEmittedMotionCode;
+    if (!force && !fpsChanged && !motionChanged && nowMs - this._lastTelemetryEmitMs < 100) {
+      return;
     }
+    this._lastTelemetryEmitMs = nowMs;
+    this._lastEmittedFps = this.fpsValue;
+    this._lastEmittedMotionCode = this.state.activeMotionCode;
+    this.onTelemetry(this.getTelemetry({ includeEnvelope }));
   }
 
   dispose() {

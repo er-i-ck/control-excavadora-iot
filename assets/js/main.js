@@ -26,6 +26,7 @@ class AppInitializer {
     this.joystick = null;
     this._supportRevokeInFlight = null;
     this._lastSupportRevoke = { id: null, ts: 0 };
+    this._lastTwinUi = { fps: "", coords: "", arm: "", latency: "" };
 
     this.twinMotion = new TwinMotionEngine({
       enableAudio: true,
@@ -78,7 +79,26 @@ class AppInitializer {
   async start() {
     navigation.init();
     adminController.init();
+    demoController.setRealArmedGuard(() => this.twinSync.isRealArmed());
     this.arbitrator.bindLifecycleHooks();
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          this.twinMotion.stop();
+          this.twinMotion.viewer?.audio?.sync(false);
+        } else if (navigation.currentView === "control") {
+          this.twinMotion.resize();
+          this.twinMotion.start();
+        }
+      });
+    }
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", () => {
+        this.twinMotion.dispose();
+      });
+    }
 
     adminController.configureCallbacks({
       onSessionReady: () => this.onSessionAuthenticated(),
@@ -501,6 +521,7 @@ class AppInitializer {
     const btnDisarm = document.getElementById("btn-disarm-real");
     if (btnArm) btnArm.disabled = !snap.canArmReal || snap.realArmed;
     if (btnDisarm) btnDisarm.disabled = !snap.realArmed;
+    demoController.syncRealArmedState(snap.realArmed);
 
     // Bloquear visualmente simulador de sensores en modo REAL
     const simBox = document.getElementById("sensors-sim-box");
@@ -535,23 +556,35 @@ class AppInitializer {
   }
 
   _renderTwinTelemetry(t) {
-    const fpsEl = document.getElementById("twin-fps-badge");
-    if (fpsEl) fpsEl.textContent = `${t.fps} FPS`;
-
-    const coordsEl = document.getElementById("twin-coords-readout");
-    if (coordsEl) {
-      coordsEl.textContent = `Chasis (${t.chassisX.toFixed(3)}, ${t.chassisZ.toFixed(3)}) m · Yaw ${t.chassisYawDeg.toFixed(1)}° · Torreta ${t.turretDeg.toFixed(1)}°`;
+    const fpsText = `${t.fps} FPS`;
+    if (fpsText !== this._lastTwinUi.fps) {
+      const fpsEl = document.getElementById("twin-fps-badge");
+      if (fpsEl) fpsEl.textContent = fpsText;
+      this._lastTwinUi.fps = fpsText;
     }
 
-    const armEl = document.getElementById("twin-arm-readout");
-    if (armEl) {
-      const notice = t.visualResetNotice ? ` · ${t.visualResetNotice}` : "";
-      armEl.textContent = `Pluma ${t.boomDeg.toFixed(0)}° · Brazo ${t.stickDeg.toFixed(0)}° · Cuch. ${t.bucketDeg.toFixed(0)}° · Luz ${t.lightsOn && t.powered ? "ON" : "OFF"}${notice}`;
+    const coordsText = `Chasis (${t.chassisX.toFixed(3)}, ${t.chassisZ.toFixed(3)}) m · Yaw ${t.chassisYawDeg.toFixed(1)}° · Torreta ${t.turretDeg.toFixed(1)}°`;
+    if (coordsText !== this._lastTwinUi.coords) {
+      const coordsEl = document.getElementById("twin-coords-readout");
+      if (coordsEl) coordsEl.textContent = coordsText;
+      this._lastTwinUi.coords = coordsText;
+    }
+
+    const notice = t.visualResetNotice ? ` · ${t.visualResetNotice}` : "";
+    const armText = `Pluma ${t.boomDeg.toFixed(0)}° · Brazo ${t.stickDeg.toFixed(0)}° · Cuch. ${t.bucketDeg.toFixed(0)}° · Luz ${t.lightsOn && t.powered ? "ON" : "OFF"}${notice}`;
+    if (armText !== this._lastTwinUi.arm) {
+      const armEl = document.getElementById("twin-arm-readout");
+      if (armEl) armEl.textContent = armText;
+      this._lastTwinUi.arm = armText;
     }
 
     if (t.lastWssToRenderLatencyMs !== null) {
-      const latBadge = document.getElementById("twin-latency-badge");
-      if (latBadge) latBadge.textContent = `WSS→3D: ${t.lastWssToRenderLatencyMs.toFixed(1)} ms`;
+      const latText = `WSS→3D: ${t.lastWssToRenderLatencyMs.toFixed(1)} ms`;
+      if (latText !== this._lastTwinUi.latency) {
+        const latBadge = document.getElementById("twin-latency-badge");
+        if (latBadge) latBadge.textContent = latText;
+        this._lastTwinUi.latency = latText;
+      }
     }
   }
 

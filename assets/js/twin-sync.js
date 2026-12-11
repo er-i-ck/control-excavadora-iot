@@ -61,6 +61,28 @@ export class TwinSyncController {
     this.lastWsSignatureAtMs = -Infinity;
     this.pendingHttpCommands = [];
     this.discardedWsCount = 0;
+
+    this._commandEpoch = 0;
+    this._movementInFlight = false;
+    this._queuedMovement = null;
+  }
+
+  _cancelPendingMovements(reason = "SUPERSEDED") {
+    this._commandEpoch += 1;
+    if (this._queuedMovement) {
+      const prev = this._queuedMovement;
+      this._queuedMovement = null;
+      prev.resolve({
+        ok: false,
+        superseded: true,
+        mode: TWIN_MODES.REAL,
+        httpSent: false,
+        moved3D: false,
+        code: prev.code,
+        reason
+      });
+    }
+    this.apiClient?.abortInFlightMovement?.();
   }
 
   getMode() {
@@ -131,6 +153,7 @@ export class TwinSyncController {
     }
 
     const wasArmed = this.isRealArmed();
+    this._cancelPendingMovements("CAMBIO_MODO");
     this.motionEngine.stopImmediate("CAMBIO_MODO");
     this.pendingHttpCommands = [];
     this.realArmed = false;
@@ -176,6 +199,7 @@ export class TwinSyncController {
 
   async disarmReal(reason = "DESARME_MANUAL", { sendStop = false } = {}) {
     const hadArmed = this.realArmed;
+    this._cancelPendingMovements(reason);
     this.motionEngine.stopImmediate(reason);
     this.realArmed = false;
     this.pendingHttpCommands = [];
@@ -251,6 +275,7 @@ export class TwinSyncController {
 
     if (code === CONFIG.COMANDOS.PARAR.codigo) {
       this.lastStopAtMs = nowMs();
+      this._cancelPendingMovements("PARAR_PRIORITARIO_REAL");
       this.pendingHttpCommands = [];
       this.motionEngine.stopImmediate("PARAR_PRIORITARIO_REAL");
       this.lastRequestedSummary = `PARAR (5) [${origin}] · ${hora}`;
@@ -305,6 +330,43 @@ export class TwinSyncController {
       };
     }
 
+    const entry = {
+      code,
+      vehicleId,
+      origin,
+      durationMs,
+      displayLabel,
+      hora,
+      epoch: this._commandEpoch
+    };
+
+    if (this._movementInFlight) {
+      this.apiClient?.abortInFlightMovement?.();
+      if (this._queuedMovement) {
+        const replaced = this._queuedMovement;
+        this._queuedMovement = null;
+        replaced.resolve({
+          ok: false,
+          superseded: true,
+          mode: TWIN_MODES.REAL,
+          httpSent: false,
+          moved3D: false,
+          code: replaced.code,
+          reason: "REPLACED_IN_QUEUE"
+        });
+      }
+      return new Promise((resolve, reject) => {
+        this._queuedMovement = { ...entry, resolve, reject };
+      });
+    }
+
+    return this._executeMovementReal(entry);
+  }
+
+  async _executeMovementReal(entry) {
+    const { code, vehicleId, origin, durationMs, displayLabel, hora, epoch } = entry;
+    this._movementInFlight = true;
+
     this.lastRequestedSummary = `${displayLabel} (${code}) [${origin}] · ${hora}`;
     this.lastHttpSummary = "Enviando POST /movimientos/...";
     this.uiState?.markCommandRequested?.(displayLabel, code);
@@ -315,6 +377,17 @@ export class TwinSyncController {
 
     try {
       const res = await this.apiClient.enviarMovimiento(code, vehicleId, origin);
+      if (epoch !== this._commandEpoch) {
+        return {
+          ok: false,
+          superseded: true,
+          mode: TWIN_MODES.REAL,
+          httpSent: true,
+          moved3D: false,
+          code,
+          reason: "SUPERSEDED_DURING_HTTP"
+        };
+      }
       this.lastHttpSummary = `HTTP ${res.status} aceptado (eco pendiente WSS) · ${hora}`;
       this.uiState?.markCommandAcceptedByApi?.(`${displayLabel} (esperando WSS)`, res.status);
       this._emitTelemetry();
@@ -329,6 +402,17 @@ export class TwinSyncController {
         code
       };
     } catch (error) {
+      if (error?.abortedByNewerCommand || error?.name === "MovementSupersededError") {
+        return {
+          ok: false,
+          superseded: true,
+          mode: TWIN_MODES.REAL,
+          httpSent: false,
+          moved3D: false,
+          code,
+          reason: "ABORTED_BY_NEWER_COMMAND"
+        };
+      }
       const status = Number(error?.status || 0);
       this.lastHttpSummary = `Fallo HTTP ${status || "RED"}: ${error?.message || "Error"}`;
       this._emitTelemetry();
@@ -337,6 +421,25 @@ export class TwinSyncController {
         await this.disarmReal(`HTTP_${status || "RED"}`, { sendStop: false });
       }
       throw error;
+    } finally {
+      this._movementInFlight = false;
+      if (this._queuedMovement) {
+        const next = this._queuedMovement;
+        this._queuedMovement = null;
+        if (next.epoch === this._commandEpoch && this.isRealArmed()) {
+          this._executeMovementReal(next).then(next.resolve, next.reject);
+        } else {
+          next.resolve({
+            ok: false,
+            superseded: true,
+            mode: TWIN_MODES.REAL,
+            httpSent: false,
+            moved3D: false,
+            code: next.code,
+            reason: "CANCELLED_BEFORE_SEND"
+          });
+        }
+      }
     }
   }
 
@@ -469,6 +572,7 @@ export class TwinSyncController {
   handleWsUnexpectedClose(detail = {}) {
     if (this.mode !== TWIN_MODES.REAL) return;
     const wasArmed = this.realArmed;
+    this._cancelPendingMovements("WSS_DESCONECTADO");
     this.motionEngine.stopImmediate("WSS_DESCONECTADO");
     this.realArmed = false;
     this.pendingHttpCommands = [];
@@ -482,6 +586,7 @@ export class TwinSyncController {
   }
 
   handleOffline() {
+    this._cancelPendingMovements("RED_OFFLINE");
     this.motionEngine.stopImmediate("RED_OFFLINE");
     if (this.mode === TWIN_MODES.REAL) {
       this.realArmed = false;
@@ -495,6 +600,7 @@ export class TwinSyncController {
   }
 
   handleAuthOrSupportFailure(reason = "AUTH_ERROR") {
+    this._cancelPendingMovements(reason);
     this.motionEngine.stopImmediate(reason);
     if (this.mode === TWIN_MODES.REAL) {
       this.realArmed = false;
@@ -510,6 +616,7 @@ export class TwinSyncController {
    * y etiqueta la pose como desconocida/estimada sin reproducir órdenes previas.
    */
   async handleWsReconnected(vehicleId = this.sessionStore?.getActiveVehicleId?.()) {
+    this._cancelPendingMovements("WSS_RECONECTADO");
     this.motionEngine.stopImmediate("WSS_RECONECTADO");
     this.realArmed = false;
     this.pendingHttpCommands = [];
